@@ -265,6 +265,7 @@ const MOVE = Object.freeze({ speed: 72, back: 0.85, accel: 430, decel: 560, dash
 const TOUCH = 130;
 const LIMB = { armR: [430, 740], armL: [430, 740], handR: [400, 720], handL: [400, 720], legR: [450, 760], legL: [450, 760] };
 
+const bodyX = f => !f.alive || f.mode === 'down' ? f.joints.hip.x : f.x;
 class Fighter {
   constructor(x, face, carry) {
     this.x = x; this.vx = 0; this.face = face; this.turnT = 0;
@@ -275,7 +276,7 @@ class Fighter {
     this.wounds = []; this.blood = 100; this.balance = 100; this.cuts = {};
     this.mode = 'stand'; this.modeT = 0; this.parryT = 0; this.parryCd = 0; this.dashT = 0; this.dashCd = 0;
     this.recoilT = 0; this.hitCd = 0; this.clashCd = 0; this.inside = false; this.phase = 0; this.hipH = 23;
-    this.holder = 'F'; this.blend = 1; this.crouch = 0; this.headPitch = 0; this.headLean = 0.1; this.headLeanV = 0; this.headAng = 0; this.headAngV = 0; this.wasCrouch = false; this.pickupT = 0; this.pickupPt = null; this.pickD = null; this.pickSide = null; this.stain = 0; this.cause = '';
+    this.holder = 'F'; this.blend = 1; this.crouch = 0; this.headPitch = 0; this.headLean = 0.1; this.headLeanV = 0; this.lookA = 0; this.headAng = 0; this.headAngV = 0; this.wasCrouch = false; this.pickupT = 0; this.pickupPt = null; this.pickD = null; this.pickSide = null; this.stain = 0; this.cause = '';
     if (carry) {
       Object.assign(this.regions, carry.regions);
       this.wounds = carry.wounds.map(w => ({ ...w })); this.blood = carry.blood;
@@ -331,10 +332,11 @@ class Fighter {
       if (foe.holder && foe.sword.ty < this.joints.neck.y - 12) hp -= 0.2; // look up at a raised blade
       if (c.my > 0.35) hp -= 0.12;
       if (this.pickupT > 0) hp += this.pickK() * 0.5; // look down at the sword, head rises as it lifts                                          // crouched: look up at the opponent
+      if (this.mode !== 'stand' || this.recoilT > 0) hp = 0; // no head lock while down, getting up, or recoiling from a clash
       this.headPitch += (hp - this.headPitch) * 0.1;
     }
     if (this.mode === 'down' || this.mode === 'dead') {
-      this.modeT += DT; this.vx = 0;
+      this.modeT += DT; this.vx = 0; this.lookA = (this.lookA || 0) * 0.8; // head lock off while knocked down
       this.ragdoll();
       this.x = this.joints.hip.x;   // body position = where the ragdoll really is (facing/AI/pushes read x)
       if (this.mode === 'down' && this.modeT > 0.9) { this.mode = 'rise'; this.modeT = 0; this.x = clamp(this.joints.hip.x, 20, W - 20); this.blend = 0; this.hipH = clamp(GROUND - this.joints.hip.y, 5, 23); this.headLean = clamp(Math.atan2((this.joints.head.x - this.joints.neck.x) * this.face, -(this.joints.head.y - this.joints.neck.y)), -0.5, 0.95); this.headLeanV = 0; events.push({ type: 'riseStart', x: this.x, y: GROUND, who: this }); }
@@ -345,7 +347,12 @@ class Fighter {
     const up = this.mode === 'stand';
 
     // locomotion
-    const want = foe.alive ? (Math.sign(foe.x - this.x) || this.face) : this.face;
+    const gapX = bodyX(foe) - bodyX(this), want = Math.abs(gapX) > 3 ? Math.sign(gapX) : this.face;
+    { // head stays locked on the foe's head, but only once fully back up and not recoiling from a clash
+      if (this.mode === 'stand' && this.recoilT <= 0) {
+        const me = this.joints.head, to = foe.lost.has('head') ? foe.joints.hip : foe.joints.head, a = clamp(Math.atan2(to.y - me.y, Math.max(30, Math.abs(to.x - me.x))), -0.2, 0.28);
+        this.lookA = (this.lookA || 0) + (a - (this.lookA || 0)) * 0.15;
+      } else this.lookA = (this.lookA || 0) * 0.8; }
     if (want !== this.face && this.dashT <= 0) { this.turnT += DT; if (this.turnT > 0.03) { this.face = want; this.turnT = 0; events.push({ type: 'turn', x: this.x, y: GROUND, who: this, dir: want, vx: this.vx }); } } else this.turnT = 0;
     const flick = this.mges.flickX();
     if (up && flick && this.dashCd <= 0 && this.legs() === 2) {
@@ -495,7 +502,7 @@ class Fighter {
   initHead() { const J = this.joints; this.headAng = Math.atan2(J.head.y - J.neck.y, J.head.x - J.neck.x); this.headAngV = 0; }
   knockdown(ix, iy, events) {
     if (!this.alive || this.mode === 'down') return;
-    this.initHead(); this.mode = 'down'; this.modeT = 0; this.balance = 60; this.parryT = 0; this.dashT = 0;
+    this.initHead(); this.mode = 'down'; this.modeT = 0; this.lookA = 0; this.balance = 60; this.parryT = 0; this.dashT = 0;
     for (const n of this.activeJoints()) { const j = this.joints[n]; const k = n === 'head' || n === 'neck' ? 1 : 0.4; j.px -= ix * k * DT + this.vx * DT * 0.5; j.py -= iy * k * DT; }
     events.push({ type: 'knockdown', x: this.x, y: GROUND, who: this });
   }
@@ -934,12 +941,12 @@ class AI {
     const R = this.rand, P = this.p, k = this.skill;
     this.t += DT;
     // perception is delayed: the AI sees what was, never what the player's stick is doing
-    this.buf.push({ x: foe.x, av: foe.sword.av, ang: foe.sword.ang, parry: foe.parryT > 0, dash: foe.dashT > 0, down: foe.mode === 'down' || foe.mode === 'rise', recoil: foe.recoilT > 0, tx: foe.sword.tx , chg: (Sk.s[0] || {}).chg || 0, cy: (foe.joints.neck.y + foe.joints.hip.y) / 2 });
+    this.buf.push({ x: bodyX(foe), av: foe.sword.av, ang: foe.sword.ang, parry: foe.parryT > 0, dash: foe.dashT > 0, down: foe.mode === 'down' || foe.mode === 'rise', recoil: foe.recoilT > 0, tx: foe.sword.tx , chg: (Sk.s[0] || {}).chg || 0, cy: (foe.joints.neck.y + foe.joints.hip.y) / 2 });
     const delay = Math.round((0.25 - 0.13 * k) / DT); this.dly = delay;
     while (this.buf.length > delay + 1) this.buf.shift();
     const o = this.buf[0];
     this.mem.observe(o, this.t);
-    const dir = Math.sign(foe.x - self.x) || self.face, dist = Math.abs(o.x - self.x);
+    const dir = Math.sign(bodyX(foe) - bodyX(self)) || self.face, dist = Math.abs(o.x - self.x);
     for (const key of ['wait', 'parryHold', 'evade', 'driftT']) this[key] = Math.max(0, this[key] - DT);
     const hurt = Object.values(self.regions).some(v => v > 0), foeSlow = foe.maxSpeed() < 40, selfSlow = self.maxSpeed() < 40;
 
@@ -1038,7 +1045,166 @@ class AI {
 
 // ── pixel.js
 // Hard-edged raster primitives so the world stays true pixel art.
-function rect(c, x, y, w, h, col) { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))); }
+// ── art.js: hi-res (RS×) Japanese pixel-art texturing for world & bodies only (skill FX untouched)
+const RS = 2;
+function hiCall(c, fn) { const q = c.hd; c.scale(1 / q, 1 / q); fn(q); c.scale(q, q); }
+function cap(c, x0, y0, x1, y1, r0, col, r1 = r0) {
+  if (!c.local) { const R = Math.max(r0, r1); if (Math.max(x0, x1) < -R - 1 || Math.min(x0, x1) > W + R + 1 || Math.max(y0, y1) < -R - 1 || Math.min(y0, y1) > H + R + 1) return; }
+  if (hyp(x1 - x0, y1 - y0) > 480) return;
+  if (!c.hd) return capRaw(c, x0, y0, x1, y1, r0, col, r1);
+  hiCall(c, q => capRaw(c, x0 * q, y0 * q, x1 * q, y1 * q, r0 * q, col, r1 * q));
+}
+function poly(c, pts, col) {
+  let lo = 1e9, hi = -1e9, lx = 1e9, hx = -1e9; for (const p of pts) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); lx = Math.min(lx, p[0]); hx = Math.max(hx, p[0]); }
+  if (!c.local && (hx < -2 || lx > W + 2 || hi < -2 || lo > H + 2)) return;
+  if (hi - lo > 260 || hx - lx > 520) return;
+  if (!c.hd) return polyRaw(c, pts, col);
+  hiCall(c, q => polyRaw(c, pts.map(p => [p[0] * q, p[1] * q]), col));
+}
+function disc(c, x, y, r, col) { if (!c.hd) return discRaw(c, x, y, r, col); hiCall(c, q => discRaw(c, x * q, y * q, Math.round(r * q), col)); }
+function blob(c, x, y, rx, ry, col) { if (!c.hd) return blobRaw(c, x, y, rx, ry, col); hiCall(c, q => blobRaw(c, x * q, y * q, Math.round(rx * q), Math.round(ry * q), col)); }
+
+const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return lerp(lerp(hash(i, j), hash(i + 1, j), s), lerp(hash(i, j + 1), hash(i + 1, j + 1), s), t); };
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const hiCanvas = () => { const cv = document.createElement('canvas'); cv.width = W * RS; cv.height = H * RS; const g = cv.getContext('2d', { willReadFrequently: true }); g.setTransform(RS, 0, 0, RS, 0, 0); g.hd = RS; return [cv, g]; };
+
+// washi-grain + rim light for scenery
+function textureLayer(cv, g, grain, rim) {
+  const w = cv.width, h = cv.height, id = g.getImageData(0, 0, w, h), d = id.data, a = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!a[i]) continue;
+    let k = (vnoise(x / 3, y / 2) - 0.5) * grain + (hash(x, y) - 0.5) * grain * 0.5;
+    if (y > 1 && x > 1 && (!a[i - 2 * w] || !a[i - 2])) k += rim; else if (y < h - 2 && x < w - 2 && (!a[i + 2 * w] || !a[i + 2])) k -= rim * 0.8;
+    for (let c = 0; c < 3; c++) d[i * 4 + c] += k;
+  }
+  g.putImageData(id, 0, 0);
+}
+
+function paintSky(g, e, r, top, mid, low) {
+  const w = W * RS, h = GROUND * RS, night = e.time === 'night', id = g.createImageData(w, h), d = id.data;
+  const stops = [rgbOf(mix(top, '#05060f', 0.3)), rgbOf(top), rgbOf(mid), rgbOf(low)];
+  const sx = 50 + r() * 380, sy = 70 + r() * 40, R = night ? 19 : 23, orb = rgbOf(night ? '#e9eadc' : e.time === 'day' ? '#fff3cf' : e.time === 'overcast' ? '#dcdcd2' : '#f6b06a');
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const b = BAYER[(x & 3) + (y & 3) * 4], f = clamp(y / h * 3 + (b - 0.5) * 0.22, 0, 2.999), k = f | 0, u = Math.round((f - k) * 7) / 7;
+    const px = [0, 1, 2].map(c => lerp(stops[k][c], stops[k + 1][c], u));
+    const dx = x / RS - sx, dy = y / RS - sy, dd = hyp(dx, dy);
+    if (dd < R) { const m = night && vnoise(x / 9, y / 9) > 0.58 ? 0.88 : 1; for (let c = 0; c < 3; c++) px[c] = orb[c] * m; }
+    else if (dd < R * 3) { const glow = Math.round(((1 - (dd - R) / (R * 2)) ** 2) * 6 + b - 0.5) / 6 * 0.42; if (glow > 0) for (let c = 0; c < 3; c++) px[c] = lerp(px[c], orb[c], glow); }
+    const i = (y * w + x) * 4; d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2]; d[i + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  if (night) for (let i = 0; i < 170; i++) { const x = r() * W, y = r() * 130; rect(g, x, y, 0.5, 0.5, `rgba(255,250,235,${(0.3 + r() * 0.6).toFixed(2)})`); if (i % 23 === 0) { rect(g, x - 1, y, 2.5, 0.5, 'rgba(255,250,235,.45)'); rect(g, x, y - 1, 0.5, 2.5, 'rgba(255,250,235,.45)'); } }
+  // kasumi: stylised drifting cloud bands of Japanese prints
+  const cl = mix(low, night ? '#59689a' : '#fff1dc', 0.45);
+  for (let i = 0; i < 7; i++) {
+    const cx = r() * W, cy = 25 + r() * 125, len = 45 + r() * 100;
+    g.globalAlpha = 0.14 + r() * 0.2;
+    for (let j = 0; j < 4; j++) { const l = len * (1 - Math.abs(j - 1.5) * 0.28), x = cx - l / 2 + (r() - 0.5) * 30; rect(g, x + 2, cy + j * 2.5, l - 4, 2.5, cl); rect(g, x, cy + j * 2.5 + 0.5, l, 1.5, cl); }
+  }
+  g.globalAlpha = 1;
+}
+
+function mountain(g, e, base, amp, col, sharp, haze, snow) {
+  const n = sharp ? 6 : 10, pts = [];
+  for (let x = 0; x <= W; x += 0.5) {
+    const f = x / W * n, i = Math.min(n - 1, f | 0); let u = f - i; u = sharp ? u : u * u * (3 - 2 * u);
+    let y = base - lerp(e.far[i], e.far[i + 1], u) * amp - (sharp && i % 2 ? Math.sin(u * Math.PI) * amp * 0.35 : 0);
+    y += (vnoise(x / 14 + base, 1.5) - 0.5) * (sharp ? 14 : 8) + (vnoise(x / 3 + base, 4.5) - 0.5) * 3;
+    pts.push([x, y]);
+    const h = GROUND - y; rect(g, x, y, 0.5, h, col);
+    rect(g, x, y, 0.5, 1, mix(col, haze, 0.55));
+    const gully = vnoise((x + (GROUND - y) * 0.4) / 7, base / 9);
+    if (gully > 0.56) rect(g, x, y + 2, 0.5, 8 + gully * 22, mix(col, '#05070f', 0.16));
+    else if (gully < 0.34) rect(g, x, y + 1, 0.5, 5 + gully * 24, mix(col, haze, 0.14));
+    if (snow && y < base - amp * 0.45) rect(g, x, y, 0.5, 2 + vnoise(x / 2.5, 8) * 11 * (base - amp * 0.45 - y) / amp * 2, mix(haze, '#ffffff', e.time === 'night' ? 0.3 : 0.7));
+    for (let k = 0; k < 9; k++) { const yy = base - 12 + k * 6; if (yy > y && yy < GROUND && ((x * RS + k) & 1)) rect(g, x, yy + ((x * 2) & 3) / 2, 0.5, 0.5 + k * 0.4, mix(col, haze, 0.08 + k * 0.045)); }
+  }
+  return pts;
+}
+
+function cedar(g, x, base, h, col, r) {
+  rect(g, x - 0.5, base - h * 0.3, 2, h * 0.3 + 14, mix(col, '#05070a', 0.3));
+  const tiers = 7;
+  for (let k = 0; k < tiers; k++) { const y = base - h * 0.18 - k * h * 0.11, w = (1 - k / (tiers + 1)) * h * 0.2 + 2; poly(g, [[x - w, y + 3 + r() * 2], [x, y - h * 0.17], [x + w, y + 3 + r() * 2]], mix(col, '#050b10', k % 2 ? 0.14 : 0.04)); cap(g, x - w * 0.8, y + 2, x, y - h * 0.13, 0.25, mix(col, '#c8d8d0', 0.18)); }
+}
+
+function paintGround(g, e, r, base) {
+  const night = e.time === 'night', sf = e.surface, w = W * RS, h = (H - GROUND) * RS;
+  const col = rgbOf(night ? mix(base, '#070a18', 0.5) : base), id = g.createImageData(w, h), d = id.data;
+  const sky = rgbOf(SKIES[e.time][2]), moss = rgbOf(night ? '#1f3326' : '#4f6b33');
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const n = vnoise(x / 11, y / 6), f = hash(x, y), b = BAYER[(x & 3) + (y & 3) * 4];
+    let k = (Math.floor(n * 5 + b) / 5 - 0.5) * 34 + (f - 0.5) * 14, px = col.slice(), depth = y / h;
+    if (sf === 'wood') {
+      if (y < 20) { const bx = (x + e.seed % 40) % 64, gr = vnoise(x / 28 + Math.floor((x + e.seed % 40) / 64) * 7, y / 1.6); k = (gr - 0.5) * 46 + (f - 0.5) * 8 + 10; if (bx < 2) k -= 48; else if (bx < 4) k += 16; if ((y === 6 || y === 7) && (bx === 8 || bx === 9 || bx === 56 || bx === 57)) k = bx % 2 ? 40 : -55; if (y > 16) k -= 30; }
+      else { const post = (x + e.seed % 90) % 132; k = (vnoise(x / 2.2, y / 30) - 0.5) * 30 - 50 - depth * 20; if (y < 27) k -= 16; else if (post < 18) k += post < 3 ? 44 : post > 14 ? 2 : 24; else if (y > 46 && y < 54) k += y === 47 ? 34 : 14; }
+    } else if (sf === 'stone') {
+      const row = Math.floor(y / 18), off = x + row * 23 + Math.floor(vnoise(row, x / 90) * 6), bx = off % 46, by = y % 18, tone = hash(Math.floor(off / 46), row);
+      k += (tone - 0.5) * 30; if (bx < 2 || by < 2) k -= 40; else if (bx < 4 || by < 4) k += 24; else if (bx > 43 || by > 15) k -= 16;
+      if (vnoise(x / 17 + 3, y / 7) > 0.66 && (by < 7 || bx < 6)) px = moss.slice();
+      if (Math.abs(vnoise(x / 6, y / 6) - 0.5) < 0.012 && tone > 0.6) k -= 30;
+    } else if (sf === 'water') {
+      const wave = Math.sin(x / 13 + vnoise(x / 40, y / 3) * 7 + y * 0.9), m = 0.55 - depth * 0.4;
+      px = col.map((v, i) => lerp(v, sky[i], m)); k = (wave > 0.82 ? 38 : wave < -0.7 ? -20 : 0) + (f - 0.5) * 6;
+    } else if (sf === 'snow') {
+      k *= 0.45; if (vnoise(x / 30, y / 8) < 0.4) { px = [px[0] - 22, px[1] - 16, px[2] - 2]; } if (f > 0.992) k += 45;
+    } else if (sf === 'sand') {
+      const s = Math.sin((y + vnoise(x / 34, y / 12) * 22) * 0.8); k = k * 0.5 + (s > 0.8 ? 18 : s < -0.85 ? -16 : 0);
+    } else {
+      const pb = vnoise(x / 4.5 + 40, y / 3.5); if (pb > 0.74) k += vnoise(x / 4.5 + 40, (y - 2) / 3.5) < pb ? 26 : -22;
+      if (sf === 'grass' && y < 10 + vnoise(x / 5, 2) * 14) { px = moss.slice(); k = (hash(x, y >> 2) - 0.5) * 46; }
+    }
+    if (sf !== 'wood') k -= depth * 46;
+    if (y < 3) k += sf === 'water' ? 30 : 38; else if (y < 5) k += 10;
+    const i = (y * w + x) * 4; d[i] = px[0] + k; d[i + 1] = px[1] + k; d[i + 2] = px[2] + k; d[i + 3] = 255;
+  }
+  g.putImageData(id, 0, GROUND * RS);
+  if (sf === 'dirt' || sf === 'grass' || sf === 'stone') for (let i = 0; i < 90; i++) { const x = r() * W, c = mix(night ? '#1f3326' : '#607a38', '#000000', r() * 0.3); for (let k = -2; k <= 2; k++) cap(g, x + k * 0.7, GROUND + 1, x + k * 1.5, GROUND - 1.5 - r() * 3, 0.25, c); }
+  if (sf !== 'water' && sf !== 'wood') for (let i = 0; i < 46; i++) { const x = r() * W, y = GROUND + 4 + r() * 34; if (e.weather === 'petals' || e.weather === 'leaves') { const c = e.weather === 'petals' ? '#d99aae' : i % 2 ? '#a94f2a' : '#c08a30'; rect(g, x, y, 1.5, 0.5, c); rect(g, x + 0.5, y + 0.5, 1.5, 0.5, mix(c, '#000000', 0.3)); } else { blob(g, x, y, 2, 1, mix(base, '#000000', 0.4)); rect(g, x - 1, y - 1, 2, 0.5, mix(base, '#ffffff', 0.25)); } }
+}
+
+// ── bodies
+function stump(c, p, r) {
+  const { x, y } = p, seed = Math.round(r * 10);
+  cap(c, x, y, x, y, r * 1.35, '#3d0308'); cap(c, x, y, x, y, r * 1.15, '#8f0b14');
+  for (let i = 0; i < 9; i++) { const a = i * 0.698, k = r * (1.05 + hash(i, seed) * 0.5); cap(c, x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7, x + Math.cos(a) * k, y + Math.sin(a) * k, 0.3, i % 2 ? '#b3202a' : '#5e0710'); }
+  cap(c, x, y, x, y, r * 0.95, '#a81c28'); for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.4; rect(c, x + Math.cos(a) * r * 0.75, y + Math.sin(a) * r * 0.75, 0.5, 0.5, '#e0606a'); }
+  cap(c, x, y, x, y, r * 0.68, '#b7a987'); cap(c, x - 0.25, y - 0.25, x - 0.25, y - 0.25, r * 0.55, '#e8dfc4'); cap(c, x, y, x, y, r * 0.28, '#7a1a26'); rect(c, x - r * 0.4, y - r * 0.4, 0.5, 0.5, '#fffbe8');
+}
+
+let weave;
+function shadeLayer(l, e, layer, edge, ax, ay) {
+  if (!weave) { weave = document.createElement('canvas'); weave.width = weave.height = 16; const w = weave.getContext('2d'); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const v = hash(x, y); w.fillStyle = (x + 2 * y) % 4 === 0 ? 'rgba(8,4,16,.16)' : (2 * x + y) % 7 === 0 ? 'rgba(255,240,220,.1)' : v > 0.85 ? 'rgba(0,0,0,.1)' : 'rgba(0,0,0,0)'; w.fillRect(x, y, 1, 1); } }
+  l.save(); l.setTransform(1, 0, 0, 1, 0, 0);
+  l.globalCompositeOperation = 'source-atop';
+  const ox = ((Math.round(ax * RS) % 16) + 16) % 16, oy = ((Math.round(ay * RS) % 16) + 16) % 16;
+  for (const [dx, dy, col] of [[2, 2, 'rgba(196,206,224,.42)'], [-2, -2, 'rgba(0,0,0,.4)']]) {
+    e.save(); e.setTransform(1, 0, 0, 1, 0, 0); e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, edge.width, edge.height); e.drawImage(layer, 0, 0);
+    e.globalCompositeOperation = 'destination-out'; e.drawImage(layer, dx, dy); e.globalCompositeOperation = 'source-in'; e.fillStyle = col; e.fillRect(0, 0, edge.width, edge.height); e.restore();
+    l.drawImage(edge, 0, 0);
+  }
+  l.restore();
+}
+
+// fine face / garment work, visible at hi-res
+function faceDetail(c, x, y, rx, ry, face, skin, hair, eyeY, chinY, closed, lookUp) {
+  const s = mx(skin, '#000000', 0.22), hl = mx(skin, '#ffffff', 0.4), px = v => x + face * v - (face < 0 ? 0.5 : 0);
+  if (!closed) { cap(c, x + face * 0.8, eyeY - 1.2, x + face * 3.2, eyeY - 1.3, 0.25, '#160b0c'); rect(c, px(2.3), eyeY - 0.8 - lookUp, 0.5, 0.5, '#ffffff'); cap(c, x + face * 1.1, eyeY + 1.2, x + face * 2.8, eyeY + 1.1, 0.25, s); }
+  cap(c, x + face * 0.3, eyeY + 1.8, x + face * 2, eyeY + 2.6, 0.25, mx(skin, '#c0504a', 0.25));
+  rect(c, px(rx * 0.8), eyeY + 0.2, 0.5, 2, hl); rect(c, px(rx * 0.85), eyeY + 2.7, 0.5, 0.5, mx(skin, '#000000', 0.45));
+  rect(c, px(1.8), eyeY + 4.1, 1.5, 0.5, mx(skin, '#ffffff', 0.18));
+  for (let i = 0; i < 14; i++) { const u = hash(i, 3), v = hash(i, 9); rect(c, x + face * (u * rx * 0.9 - rx * 0.1), chinY - 2 + v * 2.2, 0.5, 0.5, mx(skin, '#2a2430', 0.3)); }
+}
+function hairDetail(c, x, y, rx, ry, face, hair) {
+  const hi = mx(hair, '#aab4d8', 0.3), lo = mx(hair, '#000000', 0.45);
+  for (let i = 0; i < 6; i++) { const u = i / 5; cap(c, x + face * rx * (0.55 - u * 1.1), y - ry * (0.88 + Math.sin(u * 3) * 0.1), x - face * rx * (0.55 + u * 0.4), y - ry * (0.6 - u * 0.9), 0.25, i % 2 ? hi : lo); }
+  cap(c, x - face * rx * 0.2, y - ry * 0.4, x - face * rx * 0.05, y + ry * 0.35, 0.25, hair);
+  cap(c, x + face * rx * 0.55, y - ry * 0.75, x + face * rx * 0.95, y - ry * 0.05, 0.25, hair);
+}
+function rect(c, x, y, w, h, col) { const q = c.hd || 1; c.fillStyle = col; c.fillRect(Math.round(x * q) / q, Math.round(y * q) / q, Math.max(1, Math.round(w * q)) / q, Math.max(1, Math.round(h * q)) / q); }
 const _discRows = new Map();
 function _capStamps(c, x0, y0, dx, dy, n, r0, r1, col, batched) {
   if (batched) c.beginPath(); else c.fillStyle = col;
@@ -1053,10 +1219,8 @@ function _capStamps(c, x0, y0, dx, dy, n, r0, r1, col, batched) {
   if (batched) { c.fillStyle = col; c.fill(); }
 }
 const _capMin = new Float64Array(1024), _capMax = new Float64Array(1024);
-function cap(c, x0, y0, x1, y1, r0, col, r1 = r0) {
-  { const R = Math.max(r0, r1); if (Math.max(x0, x1) < -R - 1 || Math.min(x0, x1) > W + R + 1 || Math.max(y0, y1) < -R - 1 || Math.min(y0, y1) > H + R + 1) return; }
+function capRaw(c, x0, y0, x1, y1, r0, col, r1) {
   const dx = x1 - x0, dy = y1 - y0, n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
-  if (hyp(dx, dy) > 480) return; // corrupted endpoints: never draw a screen-spanning phantom
   const batched = typeof col === 'string' && col[0] === '#';
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i <= n; i++) { const t = i / n, r = r0 + (r1 - r0) * t, d = Math.max(1, Math.round(r * 2)); const y = Math.round(y0 + dy * t - d / 2); if (y < minY) minY = y; const yb = y + d - 1; if (yb > maxY) maxY = yb; }
@@ -1088,13 +1252,11 @@ function cap(c, x0, y0, x1, y1, r0, col, r1 = r0) {
   for (let j = 0; j < hgt; j++) { const a = _capMin[j], b = _capMax[j]; if (b > a) { if (batched) c.rect(a, minY + j, b - a, 1); else c.fillRect(a, minY + j, b - a, 1); } }
   if (batched) { c.fillStyle = col; c.fill(); }
 }
-function disc(c, x, y, r, col) { c.fillStyle = col; for (let j = -r; j <= r; j++) { const w = Math.round(Math.sqrt(r * r - j * j)); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1); } }
-function poly(c, pts, col) {
+function discRaw(c, x, y, r, col) { c.fillStyle = col; for (let j = -r; j <= r; j++) { const w = Math.round(Math.sqrt(r * r - j * j)); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1); } }
+function polyRaw(c, pts, col) {
   const batched = typeof col === 'string' && col[0] === '#';
   if (batched) c.beginPath(); else c.fillStyle = col;
-  let lo = 1e9, hi = -1e9, lx = 1e9, hx = -1e9; for (const p of pts) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); lx = Math.min(lx, p[0]); hx = Math.max(hx, p[0]); }
-  if (hx < -2 || lx > W + 2 || hi < -2 || lo > H + 2) return;
-  if (hi - lo > 260 || hx - lx > 520) return; // corrupted endpoints: never draw a screen-spanning phantom
+  let lo = 1e9, hi = -1e9; for (const p of pts) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }
   const quad = pts.length === 4 && (() => { let sg = 0; for (let i = 0; i < 4; i++) { const a = pts[i], b = pts[(i + 1) % 4], d2 = pts[(i + 2) % 4]; const cr = (b[0] - a[0]) * (d2[1] - b[1]) - (b[1] - a[1]) * (d2[0] - b[0]); if (cr !== 0) { if (sg && Math.sign(cr) !== sg) return false; sg = Math.sign(cr); } } return sg !== 0; })();
   for (let y = Math.floor(lo); y <= Math.ceil(hi); y++) {
     const yy = y + 0.5;
@@ -1113,9 +1275,13 @@ function poly(c, pts, col) {
 }
 
 // ── custom.js
-const PALETTE = [['Ink', '#262630'], ['Indigo', '#2e4272'], ['Crimson', '#8c2630'], ['Moss', '#46603a'], ['Ash', '#8a8d93'], ['Bone', '#d6cdb6'], ['Ochre', '#b0792f'], ['Plum', '#5a3457'], ['Teal', '#2b6a6e'], ['Persimmon', '#c4562a']];
+const PALETTE = [['Sumi', '#17161b'], ['Kachi', '#1b2030'], ['Enji', '#4e1117'], ['Rikyu', '#2b2e22'], ['Tetsu', '#3a3d42'], ['Hai', '#5c5852'], ['Kuchiba', '#4a3a22'], ['Kurobeni', '#2a1a24'], ['Onando', '#1d2e30'], ['Bengara', '#45211a']];
 const colours = PALETTE.map(p => p[0]);
+const STYLE_NAMES = ['Ronin', 'Hatamoto', 'Daimyo', 'Ashigaru', 'Yojimbo', 'Kensei', 'Onmyoji', 'Yamabushi', 'Sohei', 'Komuso', 'Shinobi', 'Kunoichi', 'Onna musha', 'Hitokiri', 'Shogun Guard', 'Oni Warrior', 'Red Devil', 'Black Crow', 'White Heron', 'Blue Wave', 'Autumn Maple', 'Snow Walker', 'Marsh Hunter', 'Sea Raider', 'Old Master', 'Wandering Monk', 'Court Noble', 'Clan Heir', 'Castle Sentry', 'Mountain Bandit', 'Duelist', 'Iaido Adept', 'Nodachi Giant', 'Twin Saya', 'Kabuki Blade', 'Tengu', 'Fox Mask', 'Iron Bulwark', 'Jade Guard', 'Sun Spear', 'Night Watch', 'Ferryman', 'Farmer Sword', 'Exile', 'Temple Blade', 'Storm Rider', 'Plum Blossom', 'Ash Veteran', 'Bone Reaper', 'Last Samurai'];
+const STYLE_KEYS = ['colorA', 'colorB', 'colorC', 'inner', 'outfit', 'lower', 'armor', 'outer', 'hair', 'headwear', 'accessory', 'pattern', 'face', 'blade', 'shape'];
+const STYLES = [[0, 4, 2, 5, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0], [1, 0, 5, 5, 4, 0, 0, 3, 0, 0, 2, 1, 0, 0, 0], [7, 0, 6, 5, 4, 0, 2, 2, 0, 0, 0, 4, 0, 2, 2], [4, 0, 2, 4, 0, 3, 1, 0, 2, 1, 0, 0, 0, 0, 1], [0, 0, 4, 4, 2, 0, 0, 1, 3, 0, 4, 0, 2, 0, 0], [5, 0, 2, 0, 0, 0, 0, 3, 5, 0, 2, 0, 4, 2, 3], [5, 7, 7, 8, 4, 2, 0, 1, 1, 5, 4, 2, 0, 2, 1], [6, 5, 2, 5, 3, 3, 0, 0, 3, 0, 3, 2, 0, 0, 1], [0, 5, 5, 5, 3, 0, 1, 0, 4, 7, 1, 0, 2, 0, 2], [4, 4, 5, 5, 3, 2, 0, 0, 4, 2, 3, 0, 0, 0, 1], [0, 0, 0, 0, 5, 3, 3, 0, 2, 7, 1, 0, 3, 1, 1], [7, 0, 9, 5, 1, 3, 3, 0, 1, 0, 1, 2, 0, 1, 1], [2, 5, 6, 5, 4, 0, 1, 0, 1, 0, 2, 4, 0, 0, 2], [2, 0, 0, 0, 2, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0], [0, 0, 6, 2, 4, 0, 2, 2, 0, 4, 3, 1, 0, 1, 2], [2, 0, 5, 0, 0, 0, 2, 0, 3, 8, 3, 0, 3, 1, 2], [2, 2, 6, 0, 4, 0, 2, 0, 2, 8, 3, 0, 3, 2, 2], [0, 0, 4, 0, 2, 1, 1, 4, 1, 7, 1, 0, 0, 3, 0], [5, 5, 4, 5, 4, 0, 0, 1, 1, 3, 0, 0, 0, 2, 1], [1, 5, 8, 5, 0, 0, 0, 1, 0, 0, 2, 4, 0, 0, 0], [9, 6, 2, 5, 0, 0, 0, 1, 1, 3, 2, 2, 0, 0, 0], [5, 4, 1, 4, 3, 1, 0, 4, 5, 2, 1, 0, 0, 3, 1], [3, 6, 5, 6, 3, 3, 3, 4, 2, 2, 3, 0, 0, 0, 1], [8, 0, 9, 5, 5, 3, 0, 0, 3, 0, 0, 3, 2, 0, 3], [4, 4, 0, 5, 6, 0, 0, 1, 4, 0, 2, 0, 4, 0, 1], [6, 0, 5, 6, 3, 2, 0, 0, 4, 3, 3, 0, 0, 0, 1], [7, 5, 6, 5, 4, 2, 0, 3, 0, 5, 4, 4, 0, 2, 1], [1, 4, 5, 5, 4, 0, 3, 3, 0, 0, 2, 0, 0, 0, 0], [3, 0, 6, 4, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 2], [6, 3, 0, 4, 6, 1, 0, 4, 3, 0, 3, 3, 2, 0, 2], [0, 1, 5, 5, 0, 0, 0, 0, 0, 0, 4, 0, 0, 2, 0], [0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [6, 0, 2, 4, 6, 1, 3, 0, 3, 2, 3, 3, 2, 3, 2], [1, 0, 9, 5, 2, 0, 3, 0, 1, 0, 4, 0, 0, 0, 0], [9, 7, 8, 5, 4, 2, 0, 1, 5, 0, 1, 3, 0, 2, 3], [2, 0, 0, 5, 3, 3, 0, 4, 3, 5, 1, 0, 3, 1, 1], [5, 2, 9, 2, 0, 0, 0, 1, 1, 7, 1, 0, 3, 2, 1], [4, 0, 0, 0, 0, 1, 2, 0, 4, 4, 0, 3, 3, 1, 2], [8, 3, 6, 5, 4, 0, 1, 3, 0, 1, 3, 1, 0, 0, 0], [9, 0, 6, 5, 0, 1, 3, 2, 1, 1, 2, 0, 0, 2, 2], [1, 0, 4, 0, 2, 1, 1, 1, 0, 6, 1, 0, 0, 3, 1], [8, 4, 5, 6, 3, 2, 0, 0, 4, 3, 3, 0, 0, 0, 1], [3, 6, 5, 6, 6, 3, 0, 0, 2, 3, 3, 0, 0, 0, 1], [7, 4, 0, 4, 6, 1, 0, 4, 5, 0, 1, 2, 2, 3, 0], [6, 5, 2, 5, 1, 0, 3, 0, 4, 0, 3, 2, 0, 0, 1], [8, 1, 5, 5, 0, 0, 1, 4, 1, 6, 1, 0, 0, 0, 2], [7, 5, 5, 5, 1, 0, 0, 1, 5, 0, 2, 2, 0, 2, 0], [4, 0, 2, 0, 6, 1, 1, 2, 2, 0, 3, 1, 1, 3, 3], [5, 0, 2, 0, 5, 1, 3, 0, 3, 7, 3, 0, 3, 1, 2], [2, 5, 6, 5, 4, 0, 2, 2, 0, 4, 2, 4, 0, 1, 2]];
 const OPTIONS = [
+  ['samurai', 'Samurai Type', STYLE_NAMES], ['shape', 'Blade Shape', ['Katana', 'Straight', 'Tachi', 'Broad']],
   ['height', 'Height', ['Short', 'Average', 'Tall']], ['build', 'Weight', ['Lean', 'Average', 'Heavy']],
   ['torso', 'Proportions', ['Balanced', 'Broad Shoulders', 'Slim Waist', 'Stocky']],
   ['hair', 'Hair', ['Topknot', 'Long Tail', 'Cropped', 'Wild', 'Shaved', 'Loose Long']], ['hairColor', 'Hair Colour', ['Black', 'Brown', 'Grey', 'White', 'Auburn']],
@@ -1129,8 +1295,13 @@ const OPTIONS = [
   ['pattern', 'Pattern', ['Plain', 'Stripes', 'Dots', 'Checks', 'Hem Band']],
   ['blade', 'Blade', ['Steel', 'Dark Steel', 'Bright', 'Blued']], ['wrap', 'Hilt Wrap', colours],
 ];
-const DEFAULT_LOOK = { height: 1, build: 1, torso: 0, hair: 0, hairColor: 0, face: 0, skin: 1, outfit: 0, inner: 5, outer: 1, lower: 0, armor: 0, headwear: 0, accessory: 2, colorA: 1, colorB: 0, colorC: 2, pattern: 0, blade: 0, wrap: 2 };
-function randomLook(r) { const l = {}; for (const [k, , v] of OPTIONS) l[k] = r() * v.length | 0; if (l.colorA === 1) l.colorA = 2; if (r() < 0.5) l.armor = 0; return l; }
+const DEFAULT_LOOK = { samurai: 0, _s: -1, shape: 0, height: 1, build: 1, torso: 0, hair: 0, hairColor: 0, face: 0, skin: 1, outfit: 0, inner: 5, outer: 1, lower: 0, armor: 0, headwear: 0, accessory: 2, colorA: 1, colorB: 0, colorC: 2, pattern: 0, blade: 0, wrap: 2 };
+function applyStyle(l) { if (l._s === l.samurai) return l; const i = l._s = l.samurai; STYLE_KEYS.forEach((k, n) => l[k] = STYLES[i][n]); Object.assign(l, [
+  { headwear: 3, outer: 0, armor: 0 }, { headwear: 4, armor: 2 }, { headwear: 0, outer: 1, armor: 0 }, { headwear: 7, outer: 0 }, { headwear: 1, armor: 1 },
+  { headwear: 0, hair: 3, armor: 0 }, { headwear: 8, armor: 2 }, { headwear: 6, outer: 4, armor: 0 }, { headwear: 0, hair: 0, outfit: 5, armor: 3, outer: 0 }, { headwear: 5, outer: 3, armor: 0, outfit: 4 }][i % 10]); return l; }
+// [shoulder guard, long coat, back banner, crest, face guard]
+const gearOf = l => { const i = l.samurai || 0; const f = i % 10, v = i / 10 | 0; return [[0, 2, 0, 0, 1, 0, 2, 0, 0, 1][f], [v % 2, 0, 2, 1, 0, 0, 0, 0, 0, 2][f], f === 4 || (f === 1 && v % 2) ? 1 : 0, 1 + (v + (f === 6 ? 2 : 0)) % 4, f === 6 || (f === 1 && v > 1) || (f === 3 && v % 2) ? 1 : 0, f === 5 || (f === 0 && v > 2) ? 1 : 0]; };
+function randomLook(r) { const pick = n => r() * n | 0, l = { samurai: pick(50), _s: -1, height: pick(3), build: pick(3), torso: pick(4), hairColor: pick(5), skin: pick(4), wrap: pick(10) }; return applyStyle(l); }
 
 // ── gore.js
 
@@ -1248,6 +1419,7 @@ class Gore {
       if (p.life <= 0) continue;
       if (pv && (p.x < pv.sx - 8 || p.x > pv.sx + pv.sw + 8 || p.y < pv.sy - 8 || p.y > pv.sy + pv.sh + 8)) continue;
       if (p.type === 'spark' || p.type === 'blood') { c.fillStyle = p.col; const n = p.type === 'spark' ? 3 : 2; for (let i = 0; i < n; i++) c.fillRect(p.x - p.vx * i * 0.004 | 0, p.y - p.vy * i * 0.004 | 0, p.size, p.size); }
+      else if (p.type === 'chunk') { c.hd = RS; const k = p.size; blob(c, p.x + k / 2, p.y + k / 2, k * 0.7, k * 0.55, mix(p.col, '#000000', 0.45)); rect(c, p.x, p.y, k, k * 0.8, p.col); rect(c, p.x, p.y, k * 0.6, 0.5, mix(p.col, '#ff9aa0', 0.45)); rect(c, p.x + k * 0.5, p.y + k * 0.4, Math.max(0.5, k * 0.3), 0.5, k > 1 ? '#e8dfc4' : p.col); c.hd = 0; }
       else rect(c, p.x, p.y, p.size, p.size, p.col);
     }
     for (const f of this.flash) {
@@ -1519,28 +1691,24 @@ function makeEnv(id) {
 }
 
 class Environment {
-  constructor(makeCanvas) { this.bg = makeCanvas(W, H); this.t = 0; this.wind = 0; this.parts = []; this.env = null; }
+  constructor(makeCanvas) { this.bg = makeCanvas(W * RS, H * RS); this.t = 0; this.wind = 0; this.parts = []; this.env = null; }
   load(id) {
     const e = this.env = makeEnv(id), c = this.bg.getContext('2d'), r = rng(e.seed + 5), [top, mid, low] = SKIES[e.time], night = e.time === 'night';
-    c.clearRect(0, 0, W, H);
-    for (let y = 0; y < GROUND; y += 6) rect(c, 0, y, W, 6, mix(y < 110 ? top : mid, y < 110 ? mid : low, y < 110 ? y / 110 : (y - 110) / 120));
-    const sx = 50 + r() * 380, sy = 30 + r() * 60;
-    disc(c, sx, sy + 60, night ? 10 : 14, night ? '#e8ecf5' : e.time === 'day' ? '#fff6d8' : '#ffd9a0');
-    if (night) for (let i = 0; i < 90; i++) rect(c, r() * W, r() * 130, 1, 1, 'rgba(255,255,255,.6)');
-    const tone = k => mix(low, night ? '#05070f' : '#16202a', k);
-    const ridge = (base, amp, col, sharp) => { const pts = [[0, GROUND]]; const n = sharp ? 7 : 12; for (let i = 0; i <= n; i++) { pts.push([i * W / n, base - e.far[i] * amp]); if (!sharp && i < n) pts.push([(i + 0.5) * W / n, base - (e.far[i] + e.far[i + 1]) / 2 * amp - 6]); } pts.push([W, GROUND]); poly(c, pts, col); return pts; };
-    if (e.skyline === 'peaks') { const p = ridge(170, 110, tone(0.3), true); for (const [x, y] of p.slice(1, -1)) if (y < 110) poly(c, [[x - 14, y + 14], [x, y], [x + 14, y + 14], [x + 4, y + 9], [x - 3, y + 15]], mix(low, '#ffffff', night ? 0.25 : 0.6)); ridge(200, 50, tone(0.55), false); }
-    else if (e.skyline === 'sea') { rect(c, 0, 160, W, GROUND - 160, mix(mid, '#123a58', 0.7)); for (let i = 0; i < 120; i++) rect(c, r() * W, 163 + r() * 58, 3 + r() * 14, 1, mix(low, '#ffffff', 0.2)); poly(c, [[0, 160], [60, 132 - e.far[1] * 30], [150, 160]], tone(0.45)); }
-    else if (e.skyline === 'wall') { ridge(160, 50, tone(0.25), false); rect(c, 0, 168, W, 58, tone(0.35)); rect(c, 0, 162, W, 8, tone(0.75)); for (let x = 20 + e.far[0] * 30; x < W; x += 54) rect(c, x, 170, 3, 56, tone(0.6)); }
-    else if (e.skyline === 'roofs') { ridge(150, 55, tone(0.25), false); for (let x = -10; x < W; x += 50 + r() * 28) house(c, x, 205, 0.8 + r() * 0.5, tone(0.5), night); }
-    else { ridge(160, 70, tone(0.25), false); if (e.skyline === 'forest') for (let i = 0; i < 46; i++) { const x = r() * W, h = 40 + r() * 80; rect(c, x, 210 - h * 0.5, 2, h * 0.5 + 16, tone(0.5)); for (let k = 0; k < 4; k++) poly(c, [[x - 13 + k * 2, 200 - h * 0.25 - k * h / 7], [x + 1, 180 - h * 0.3 - k * h / 6], [x + 15 - k * 2, 200 - h * 0.25 - k * h / 7]], tone(0.45 + (i % 3) * 0.08)); } else ridge(198, 36, tone(0.5), false); }
-    prop(c, e.mark, e.markX, 1.35, tone(0.68), night, rng(e.seed + 9), e);
-    for (const p of e.props) prop(c, p.k, p.x, p.s, tone(0.62), night, r, e);
+    c.setTransform(RS, 0, 0, RS, 0, 0); c.hd = RS; c.clearRect(0, 0, W, H);
+    paintSky(c, e, r, top, mid, low);
+    const tone = k => mix(low, night ? '#05070f' : '#16202a', k), [fv, f] = hiCanvas(), [pvs, pg] = hiCanvas();
+    if (e.skyline === 'peaks') { mountain(f, e, 150, 118, mix(tone(0.45), mid, 0.3), true, low, true); mountain(f, e, 188, 72, mix(tone(0.64), mid, 0.2), true, low, false); }
+    else if (e.skyline === 'sea') { rect(f, 0, 160, W, GROUND - 160, mix(mid, '#123a58', 0.7)); for (let i = 0; i < 520; i++) { const y = 161 + r() * r() * 63; rect(f, r() * W, y, 1 + (y - 156) * 0.2 * r(), 0.5, mix(mix(mid, '#123a58', 0.7), i % 3 ? low : '#05101c', 0.45)); } poly(f, [[0, 160], [30, 146 - e.far[2] * 18], [60, 132 - e.far[1] * 30], [95, 147], [150, 160]], tone(0.45)); }
+    else if (e.skyline === 'wall') { mountain(f, e, 160, 60, tone(0.2), false, low); rect(f, 0, 168, W, 58, tone(0.3)); for (let y = 172, k = 0; y < GROUND; y += 9, k++) { rect(f, 0, y, W, 0.5, tone(0.5)); for (let x = k % 2 * 11; x < W; x += 22) rect(f, x, y, 0.5, 9, tone(0.45)); } rect(f, 0, 164, W, 6, tone(0.7)); for (let x = 0; x < W; x += 7) { blob(f, x + 3, 165, 3, 3, tone(0.8)); rect(f, x, 162, 1, 7, tone(0.55)); } for (let x = 20 + e.far[0] * 30; x < W; x += 54) { rect(f, x, 170, 4, 56, tone(0.6)); rect(f, x, 170, 1, 56, tone(0.35)); } }
+    else if (e.skyline === 'roofs') { mountain(f, e, 140, 70, mix(tone(0.45), mid, 0.3), true, low, false); mountain(f, e, 170, 40, tone(0.34), false, low); for (let x = -10; x < W; x += 50 + r() * 28) house(f, x, 205, 0.8 + r() * 0.5, tone(0.55), night); }
+    else { mountain(f, e, 138, 80, mix(tone(0.46), mid, 0.3), true, low, false); mountain(f, e, 172, 60, mix(tone(0.6), mid, 0.18), false, low); if (e.skyline === 'forest') { for (let i = 0; i < 34; i++) cedar(f, r() * W, 200, 30 + r() * 45, tone(0.38), r); for (let i = 0; i < 26; i++) cedar(f, r() * W, 216, 55 + r() * 75, tone(0.56), r); } else mountain(f, e, 208, 30, tone(0.48), false, low); }
+    textureLayer(fv, f, 7, 8); c.drawImage(fv, 0, 0, W, H);
+    for (let k = 0; k < 9; k++) { c.globalAlpha = 0.035 + k * 0.012; for (let x = 0; x < W; x += 3) rect(c, x, 190 + k * 4 + vnoise(x / 45, k) * 12, 3, GROUND - 190 - k * 4, low); } c.globalAlpha = 1;
+    prop(pg, e.mark, e.markX, 1.35, tone(0.68), night, rng(e.seed + 9), e);
+    for (const p of e.props) prop(pg, p.k, p.x, p.s, tone(0.62), night, r, e);
+    textureLayer(pvs, pg, 12, 20); c.drawImage(pvs, 0, 0, W, H);
     const base = { dirt: '#5a4734', grass: '#3f5434', stone: '#5c5f63', wood: '#6b4a30', water: '#3c5a60', snow: '#d4dde8', sand: '#a98d66' }[surface(e)];
-    const g = night ? mix(base, '#070a18', 0.55) : base;
-    rect(c, 0, GROUND, W, H - GROUND, g); rect(c, 0, GROUND, W, 2, mix(g, '#ffffff', 0.22));
-    if (e.surface === 'wood') for (let x = (e.seed % 20); x < W; x += 26) { rect(c, x, GROUND + 2, 1, H - GROUND, mix(g, '#000000', 0.45)); rect(c, x + 6 + r() * 12, GROUND + 6 + r() * 30, 8, 1, mix(g, '#000000', 0.25)); }
-    for (let i = 0; i < 520; i++) { const y = GROUND + 3 + r() * r() * 42; rect(c, r() * W, y, e.surface === 'water' ? 6 + r() * 14 : 1 + r() * 2, 1, mix(g, r() < 0.5 ? '#000000' : '#ffffff', 0.14)); }
+    paintGround(c, e, r, base);
     this.parts = [];
     const n = { rain: 170, snow: 130, leaves: 34, petals: 55, dust: 40, fireflies: 26, mist: 12, clear: 8 }[e.weather];
     for (let i = 0; i < n; i++) this.parts.push({ x: r() * W, y: r() * GROUND, p: r() * 6, s: 0.5 + r() });
@@ -1568,20 +1736,25 @@ class Environment {
   }
   bladeCol() { const f = this.env.flora; return this.env.time === 'night' ? '#1d3330' : f === 'wheat' ? '#c9a04a' : f === 'rice' ? '#7f9b46' : f === 'bamboo' ? '#4f7345' : f === 'reed' ? '#8b8a5c' : this.env.biome === 'Autumn Forest' ? '#a8632c' : '#5c7a3c'; }
   drawBack(c, cam) {
-    c.drawImage(this.bg, Math.round(-cam * 0.4), 0);
+    c.drawImage(this.bg, Math.round(-cam * 0.4), 0, W, H);
     const col = this.bladeCol();
     for (const b of this.env.blades) { if (b.front) continue; const v = this.view; if (v && v.sw && (b.x < v.sx - 100 || b.x > v.sx + v.sw + 100)) continue; this.blade(c, b, col); }
   }
   blade(c, b, col) {
+    const q = c.hd; c.hd = RS; this.bladeArt(c, b, col); c.hd = q;
+  }
+  bladeArt(c, b, col) {
     const f = this.env.flora, night = this.env.time === 'night';
     const y0 = GROUND + (b.front ? 3 : 0), tx = b.x + b.bend * (f === 'bamboo' ? 1.4 : Math.min(1.2, b.h / 14));
     if (f === 'bamboo') {
-      cap(c, b.x, y0, tx, y0 - b.h, 1.5, col, 1);
+      cap(c, b.x, y0, tx, y0 - b.h, 1.5, col, 1); cap(c, b.x - 1, y0, tx - 0.5, y0 - b.h, 0.25, mix(col, '#d8f0b0', 0.3)); cap(c, b.x + 1, y0, tx + 0.5, y0 - b.h, 0.5, mix(col, '#000000', 0.35));
       for (let k = 1; k < 5; k++) { const x = b.x + (tx - b.x) * k / 5, y = y0 - b.h * k / 5; rect(c, x - 2, y, 4, 1, '#2c4430'); if (k > 2) cap(c, x, y, x + (k % 2 ? 9 : -9), y - 3 + b.bend * 0.2, 0.5, col); }
       return;
     }
-    cap(c, b.x, y0, tx, y0 - b.h, 0.5, col);
-    if (f === 'wheat') rect(c, tx - 1, y0 - b.h - 3, 2, 4, night ? '#5a5434' : '#e6c46e');
+    const lt = mix(col, '#e8e4b0', 0.28), dk = mix(col, '#000000', 0.35), mid = b.x + (tx - b.x) * 0.35;
+    cap(c, b.x, y0, mid, y0 - b.h * 0.6, 0.5, dk); cap(c, mid, y0 - b.h * 0.6, tx, y0 - b.h, 0.25, lt);
+    cap(c, b.x, y0, b.x - 2 + b.bend * 0.4, y0 - b.h * 0.55, 0.25, col); cap(c, b.x + 1, y0, b.x + 3 + b.bend * 0.5, y0 - b.h * 0.7, 0.25, col);
+    if (f === 'wheat' || f === 'rice') for (let k = 0; k < 5; k++) { const g = night ? '#5a5434' : f === 'rice' ? '#cfc27a' : '#e6c46e'; rect(c, tx - 1 + (k & 1), y0 - b.h - 3 + k, 1, 1, g); rect(c, tx + (k & 1), y0 - b.h - 2.5 + k, 0.5, 1, mix(g, '#000000', 0.3)); }
   }
   drawFront(c) {
     const e = this.env;
@@ -1611,7 +1784,10 @@ function mix0(a, b, t) {
 function house(c, x, y, s, col, night) {
   rect(c, x, y - 28 * s, 40 * s, 28 * s + 22, col);
   poly(c, [[x - 9 * s, y - 26 * s], [x + 8 * s, y - 44 * s], [x + 32 * s, y - 44 * s], [x + 49 * s, y - 26 * s]], mix(col, '#000000', 0.35));
-  for (const wx of [7, 25]) rect(c, x + wx * s, y - 18 * s, 8 * s, 9 * s, night ? '#e9b45c' : mix(col, '#e8d9b0', 0.3));
+  for (let k = -6; k < 47; k += 3) cap(c, x + (8 + k * 0.5) * s, y - 43 * s, x + k * s, y - 27 * s, 0.25, mix(col, '#000000', 0.6));
+  cap(c, x + 7 * s, y - 45 * s, x + 33 * s, y - 45 * s, 1, mix(col, '#000000', 0.55)); cap(c, x - 9 * s, y - 26 * s, x + 49 * s, y - 26 * s, 0.5, mix(col, '#ffffff', 0.15));
+  for (let k = 3; k < 40; k += 6) rect(c, x + k * s, y - 4, 0.5, 26, mix(col, '#000000', 0.3));
+  for (const wx of [7, 25]) { rect(c, x + wx * s, y - 18 * s, 8 * s, 9 * s, night ? '#e9b45c' : mix(col, '#e8d9b0', 0.3)); const fr = mix(col, '#000000', 0.55); for (const u of [0, 0.33, 0.66, 1]) rect(c, x + (wx + 8 * u) * s, y - 18 * s, 0.5, 9 * s, fr); for (const u of [0, 0.5, 1]) rect(c, x + wx * s, y - (18 - 9 * u) * s, 8 * s, 0.5, fr); }
 }
 function prop(c, k, x, s, col, night, r, e) {
   const G0 = GROUND, dark = mix(col, '#000000', 0.3), glow = '#f0b252';
@@ -1675,46 +1851,36 @@ function limb3(c, a, b, r0, r1, col, dep = 0) {
   if (r0 < 1.2) return cap(c, a.x, a.y, b.x, b.y, r0, base, r1);
   cap(c, a.x - 0.5, a.y - 0.6, b.x - 0.5, b.y - 0.6, r0 - 0.4, base, Math.max(0.5, r1 - 0.4));
   cap(c, a.x - 1, a.y - 1, b.x - 1, b.y - 1, r0 * 0.4, mx(base, '#ffffff', 0.17), r1 * 0.4);
+  if (false) { const dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy) || 1, nx = -dy / d, ny = dx / d; for (const u of [0.28, 0.52, 0.76]) { const r = lerp(r0, r1, u), x = a.x + dx * u, y = a.y + dy * u; cap(c, x + nx * r * 0.7, y + ny * r * 0.7, x + dx * 0.08, y + dy * 0.08, 0.25, mx(base, '#000000', 0.25)); } }
 }
 const limb = (c, a, b, r0, r1, col) => limb3(c, a, b, r0, r1, col, 0);
 const _blobRows = new Map();
-function blob(c, x, y, rx, ry, col) { c.fillStyle = col; if (Number.isInteger(rx) && Number.isInteger(ry)) { const k = rx + ',' + ry; let rows = _blobRows.get(k); if (!rows) { rows = []; for (let j = -ry; j <= ry; j++) rows.push([j, Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx)]); _blobRows.set(k, rows); } for (let i = 0; i < rows.length; i++) c.fillRect(Math.round(x) - rows[i][1], Math.round(y) + rows[i][0], rows[i][1] * 2 + 1, 1); return; } for (let j = -ry; j <= ry; j++) { const w = Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1); } }
+function blobRaw(c, x, y, rx, ry, col) { c.fillStyle = col; if (Number.isInteger(rx) && Number.isInteger(ry)) { const k = rx + ',' + ry; let rows = _blobRows.get(k); if (!rows) { rows = []; for (let j = -ry; j <= ry; j++) rows.push([j, Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx)]); _blobRows.set(k, rows); } for (let i = 0; i < rows.length; i++) c.fillRect(Math.round(x) - rows[i][1], Math.round(y) + rows[i][0], rows[i][1] * 2 + 1, 1); return; } for (let j = -ry; j <= ry; j++) { const w = Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1); } }
 
 function drawSword(c, s, look, blood, fc = 1, rest = 0) {
-  const dx = Math.cos(s.ang), dy = Math.sin(s.ang), nx = -dy, ny = dx;
-  const sway = rest * Math.sin(s.tx * 0.4) * 0; // blade is physics truth; rest pose comes from driveSword
-  // handle: wrapped grip with diamond lacing, pommel cap
-  cap(c, s.hx - dx * 7, s.hy - dy * 7, s.bx, s.by, 1.6, OUT);
-  cap(c, s.hx - dx * 6, s.hy - dy * 6, s.bx - dx, s.by - dy, 1.0, PALETTE[look.wrap][1]);
-  for (let i = 1; i < 5; i++) { const t = i / 5, x = lerp(s.hx - dx * 6, s.bx - dx, t), y = lerp(s.hy - dy * 6, s.by - dy, t); rect(c, x - 1, y - 1, 2, 2, mx(PALETTE[look.wrap][1], '#ffffff', 0.35)); }
-  cap(c, s.hx - dx * 7, s.hy - dy * 7, s.hx - dx * 7, s.hy - dy * 7, 1.1, '#c8a24a');
-  // tsuba: guard disc foreshortened by blade direction (reads as 3D thickness)
-  const tg = [];
-  for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283, cs = Math.cos(a), sn = Math.sin(a); tg.push([s.bx + nx * cs * 3.2 + dx * sn * 1.2, s.by + ny * cs * 3.2 + dy * sn * 1.2]); }
-  poly(c, tg, '#c8a24a'); for (let i = 0; i < 10; i++) { const a = tg[i], b = tg[(i + 1) % 10]; cap(c, a[0], a[1], b[0], b[1], 0.4, OUT); }
-  rect(c, s.bx - 1, s.by - 1, 2, 2, '#3a3226');
-  if (s.sheath) return;
-  // blade: curved, tapered polygon body, fuller, bright edge, dark spine
-  const toFoe = nx * fc >= 0 ? 1 : -1;
-  s._want = Math.abs(s.av || 0) > 2.5 ? Math.sign(s.av) : rest > 0.5 ? toFoe : s._want || toFoe;
-  s._es = (s._es ?? s._want) + clamp(s._want - (s._es ?? s._want), -0.34, 0.34);
-  const es = s._es;
-  const mxp = s.bx + (s.tx - s.bx) * 0.6 + nx * 1.3 * es, myp = s.by + (s.ty - s.by) * 0.6 + ny * 1.3 * es;
-  const B0 = [s.bx, s.by], B1 = [mxp, myp], T = [s.tx, s.ty];
-  const off = (p, k) => [p[0] + nx * k, p[1] + ny * k];
-  poly(c, [off(B0, es * 1.8), off(B1, es * 1.7), T, off(B1, es * -0.4), off(B0, es * -1.4)], OUT);
-  poly(c, [off(B0, es * 1.1), off(B1, es * 1.0), T, off(B1, es * -0.2), off(B0, es * -0.8)], STEEL[look.blade]);
-  poly(c, [off(B0, es * 0.35), off(B1, es * 0.45), T, off(B1, es * -0.2), off(B0, es * -0.8)], mx(STEEL[look.blade], '#ffffff', 0.45));
-  cap(c, off(B0, es * 0.1)[0], off(B0, es * 0.1)[1], off(B1, es * 0.15)[0], off(B1, es * 0.15)[1], 0.35, mx(STEEL[look.blade], '#5a6678', 0.5));
-  cap(c, off(B0, es * 1.05)[0], off(B0, es * 1.05)[1], T[0], T[1], 0.4, '#ffffff');
-  if (blood > 0.05) for (let u = 0.97; u > 0.97 - blood * 0.75; u -= 0.06) rect(c, s.bx + (s.tx - s.bx) * u, s.by + (s.ty - s.by) * u, 1, 1, '#a30f1a');
-  if (blood > 0.45) rect(c, s.tx, s.ty + 1, 1, 2, '#8e0a14'); // clot hanging at tip, flung when shaken (Gore)
+  const dx = Math.cos(s.ang), dy = Math.sin(s.ang); let nx = -dy, ny = dx;
+  const gx = s.hx - dx * 7, gy = s.hy - dy * 7;
+  cap(c, gx, gy, s.bx, s.by, 1.4, '#17121a'); // tsuka
+  for (let i = 1; i < 5; i++) { const u = i / 5; rect(c, lerp(gx, s.bx, u), lerp(gy, s.by, u), 1, 1, mx(PALETTE[look.wrap][1], '#ffffff', 0.25)); }
+  cap(c, gx, gy, gx, gy, 1.2, '#7d6636');
+  if (!s.sheath) {
+    s._es = (s._es ?? fc) + clamp((Math.abs(s.av || 0) > 2.5 ? Math.sign(s.av) : nx * fc >= 0 ? 1 : -1) - (s._es ?? fc), -0.34, 0.34);
+    const es = s._es, len = hyp(s.tx - s.bx, s.ty - s.by);
+    const sori = [0.07, 0, 0.13, 0.045][look.shape || 0], wd = look.shape === 3 ? 1.55 : look.shape === 1 ? 0.85 : 1;
+    const pt = u => { const k = -Math.sin(u * Math.PI) * len * sori * es; return [lerp(s.bx, s.tx, u) + nx * k, lerp(s.by, s.ty, u) + ny * k]; };   // real sori curve
+    for (let i = 0; i < 8; i++) { const a = pt(i / 8), z = pt((i + 1) / 8), r = (i > 6 ? 0.5 : 1) * wd;
+      cap(c, a[0], a[1], z[0], z[1], r, mx(STEEL[look.blade], '#1c2232', 0.35));
+      cap(c, a[0] + nx * es * 0.7 * wd, a[1] + ny * es * 0.7 * wd, z[0] + nx * es * 0.45 * wd, z[1] + ny * es * 0.45 * wd, 0.3, '#f4f8ff');
+      if (i < 6) cap(c, a[0] - nx * es * 0.25, a[1] - ny * es * 0.25, z[0] - nx * es * 0.25, z[1] - ny * es * 0.25, 0.25, '#5d687c');
+      if (blood > 0.05 && i / 8 > 1 - blood * 0.8) cap(c, a[0], a[1], z[0], z[1], 0.5, '#9c0e18'); }
+  }
+  cap(c, s.bx + nx * 2.6, s.by + ny * 2.6, s.bx - nx * 2.6, s.by - ny * 2.6, 1, '#75602f'); rect(c, s.bx, s.by, 1, 1, '#fff0b8');
 }
 
 let layer, edge, layerCtx, edgeCtx;
 const FCW = 224, FCH = 176; // fighter silhouette window: all paint output fits inside joints+sword bbox padded by 64
 function drawFighter(c, f, look, wind) {
-  if (!layer) { layer = Object.assign(document.createElement('canvas'), { width: FCW, height: FCH }); edge = Object.assign(document.createElement('canvas'), { width: FCW, height: FCH }); layerCtx = layer.getContext('2d'); edgeCtx = edge.getContext('2d'); }
+  if (!layer) { layer = Object.assign(document.createElement('canvas'), { width: FCW * RS, height: FCH * RS }); edge = Object.assign(document.createElement('canvas'), { width: FCW * RS, height: FCH * RS }); layerCtx = layer.getContext('2d'); edgeCtx = edge.getContext('2d'); layerCtx.setTransform(RS, 0, 0, RS, 0, 0); edgeCtx.setTransform(RS, 0, 0, RS, 0, 0); layerCtx.hd = RS; }
   const J = f.joints, h = J.hip;
   const trail = trails.get(f);
   if (trail) for (let i = 1; i < trail.length; i++) { const a = trail[i - 1], b = trail[i]; if (a && b) poly(c, [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]], `rgba(215,232,255,${(i / trail.length * 0.38).toFixed(2)})`); }
@@ -1731,319 +1897,203 @@ function drawFighter(c, f, look, wind) {
     const sw = f.sword; if (sw) { minX = Math.min(minX, sw.hx, sw.bx, sw.tx); maxX = Math.max(maxX, sw.hx, sw.bx, sw.tx); minY = Math.min(minY, sw.hy, sw.by, sw.ty); maxY = Math.max(maxY, sw.hy, sw.by, sw.ty); }
     var ox = clamp(Math.floor(minX) - 64, 0, W - FCW), oy = clamp(Math.floor(minY) - 64, 0, H - FCH); const v = Sk.view && Sk.view.sw ? Sk.view : null; if (v && (maxX + 80 < v.sx || minX - 80 > v.sx + v.sw || maxY + 80 < v.sy || minY - 80 > v.sy + v.sh)) return; }
   l.clearRect(0, 0, FCW, FCH); l.save(); l.translate(-ox, -oy); paint(l, f, look, wind); l.restore();
-  e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, FCW, FCH); e.drawImage(layer, 0, 0);
+  shadeLayer(l, e, layer, edge, h.x - ox, h.y - oy);
+  e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, FCW, FCH); e.drawImage(layer, 0, 0, FCW, FCH);
   e.globalCompositeOperation = 'source-in'; e.fillStyle = OUT; e.fillRect(0, 0, FCW, FCH);
-  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, ox + x, oy + y);
-  c.drawImage(layer, ox, oy);
+  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, ox + x / RS, oy + y / RS, FCW, FCH);
+  c.drawImage(layer, ox, oy, FCW, FCH);
+}
+// flat 3-tone cel palette
+const tones = col => [mx(col, '#0c0814', 0.45), mx(col, '#1a1420', 0.1), mx(col, '#ffe6c4', 0.22)];
+// head drawn as a small hand-placed pixel sprite (shared by body and severed head)
+function headArt(c, f, look, wind) {
+  const J = f.joints, face = f.face, C = PALETTE[look.colorC][1], n = J.neck, hd = J.head;
+  const [sd, sk, sl] = tones(SKIN[look.skin]), [hdk, hm, hl] = tones(look.face === 4 ? '#c9c7c2' : HAIR[look.hairColor]);
+  const down = f.mode === 'down' || f.mode === 'dead', hurt = f.blood < 60 || f.recoilT > 0.02;
+  const x = Math.round(hd.x), y = Math.round(hd.y);
+  const locked = f.mode === 'stand' && f.recoilT <= 0; // lock only when fully up and not recoiling from a clash
+  const rot = locked ? (f.lookA || 0) * face : down && f.headAng !== undefined ? wrap(f.headAng + Math.PI / 2) : wrap(Math.atan2(hd.y - n.y, hd.x - n.x) + Math.PI / 2); f.hRot = rot;
+  c.save(); c.translate(x, y + (down ? 0 : 5)); c.rotate(rot); c.translate(0, down ? 0 : -5); c.scale(face, 1); c.local = true;   // local space faces right
+  const P = (pts, col) => poly(c, pts, col), R = (a, b, w, h, col) => rect(c, a, b, w, h, col);
+  P([[-4, -6], [3, -6], [5, -3], [5, 1], [6, 2], [4, 3], [4, 5], [1, 6], [-3, 4], [-5, 0]], sk);
+  P([[-5, -1], [-1, -1], [0, 4], [-3, 4]], sd);                    // jaw shadow
+  R(-2, -1, 2, 3, sd); R(-2, 0, 1, 1, sk);                          // ear
+  R(1, -2, 4, 1, hdk);                                              // brow
+  if (down) R(2, 0, 3, 1, hdk); else { R(2, -1, 3, 1, sd); R(3, -1, 2, 1, '#140c10'); }
+  R(3, 3, 2, 1, hurt || down ? '#5a1116' : sd); R(2, 1, 1, 1, sl);
+  if (look.face === 1) R(3, -4, 1, 7, '#9c3f38');
+  if (look.face === 2) { P([[1, 3], [5, 3], [4, 8], [2, 6]], hm); R(2, 3, 4, 1, hdk); }
+  if (look.face === 3) { P([[-1, 1], [5, 1], [6, 4], [2, 7], [-1, 4]], '#3c1014'); R(3, 3, 3, 1, '#d8d0c0'); }
+  if (look.hair !== 4) {
+    P([[5, -4], [3, -7], [-3, -7], [-6, -4], [-6, 2], [-4, 4], [-3, -1], [-1, -4], [2, -4]], hm);
+    P([[-6, -1], [-4, -1], [-3, 4], [-5, 4]], hdk); R(-3, -6, 4, 1, hl);
+    if (look.hair === 0) { P([[-4, -7], [-8, -10], [-4, -11], [-1, -7]], hm); R(-6, -10, 3, 1, hl); R(-4, -8, 3, 1, C); }
+    if (look.hair === 3) for (let i = 0; i < 4; i++) P([[-4 + i * 2, -6], [-8 + i * 2, -11 + i], [-1 + i * 2, -7]], hm);
+  } else R(-3, -5, 4, 1, sl);
+  if (look.accessory === 2) R(-5, -4, 10, 2, C);
+  const hat = (pts, col) => { const [a, b, l] = tones(col); P(pts, b); const top = Math.min(...pts.map(p => p[1])); for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; cap(c, p[0], p[1], q[0], q[1], 0.5, p[1] <= top + 4 && q[1] <= top + 4 ? l : a); } };
+  switch (look.headwear) {
+    case 1: hat([[-10, -4], [0, -10], [10, -4]], '#2c2a34'); R(-1, -9, 2, 2, C); break;
+    case 2: hat([[-12, -3], [-5, -9], [5, -9], [12, -3]], '#453a2c'); break;
+    case 3: hat([[-13, -3], [0, -12], [13, -3]], '#4d4234'); R(-9, -5, 18, 1, '#2c241a'); break;
+    case 4: hat([[-9, 1], [-7, -6], [0, -10], [6, -7], [8, -3], [-3, -3]], '#2b2934'); cap(c, 3, -8, 9, -15, 0.5, '#8d7440'); cap(c, 3, -8, -2, -16, 0.5, '#8d7440'); R(2, -9, 2, 2, '#8d7440'); break;
+    case 5: hat([[-5, -4], [-7, -13], [-1, -14], [4, -5]], '#1f1c27'); break;
+    case 6: hat([[-15, -3], [-14, -5], [-5, -6], [-4, -11], [4, -11], [5, -6], [14, -5], [15, -3]], '#2b231d'); break;
+    case 7: hat([[-8, 6], [-7, -6], [-1, -9], [6, -5], [3, -3], [-3, -3], [-3, 6]], mix(C, '#000000', 0.3)); break;
+    case 8: hat([[-9, 2], [-7, -6], [0, -9], [6, -6], [7, -3], [-3, -3]], mix(C, '#000000', 0.2)); for (const s of [-1, 1]) { cap(c, s * 3, -8, s * 9, -11, 0.7, '#e2dac2'); cap(c, s * 9, -11, s * 8, -16, 0.5, '#e2dac2'); } break;
+  }
+  const [, , , gCrest, gMask] = gearOf(look), iron = '#2c2e35', gold = '#8d7440';
+  if (gMask) { P([[0, 1], [6, 1], [5, 5], [1, 6]], iron); R(1, 1, 5, 1, '#6b707c'); R(3, 4, 3, 1, '#6e1219'); }
+  if (look.headwear === 4 || look.headwear === 8) {
+    if (gCrest === 1) for (let i = 0; i < 8; i++) { const a = 0.35 + i * 0.35, b = a + 0.35; cap(c, 2 + Math.cos(a) * 9, -19 + Math.sin(a) * 9, 2 + Math.cos(b) * 9, -19 + Math.sin(b) * 9, 1.1, '#b39a5c'); }
+    else if (gCrest === 2) { disc(c, 4, -12, 3, '#6e1219'); R(3, -13, 1, 1, '#a8323a'); }
+    else if (gCrest === 3) for (const d of [-1, 1]) { cap(c, 2, -9, 2 + d * 6, -16, 0.7, '#7d7a70'); cap(c, 2 + d * 6, -16, 2 + d * 5, -21, 0.4, '#7d7a70'); cap(c, 2 + d * 4, -13, 2 + d * 9, -15, 0.4, '#7d7a70'); }
+    else if (gCrest === 4) strand(c, [{ x: 0, y: -10 }, { x: -6, y: -15 }, { x: -13, y: -12 }, { x: -17, y: -5 }], 2.5, 0.6, '#4e1117');
+  }
+  c.local = false; c.restore();
 }
 function paint(c, f, look, wind) {
-  const J = f.joints, L = f.lost, face = f.face, A = PALETTE[look.colorA][1], B = PALETTE[look.colorB][1], C = PALETTE[look.colorC][1], inner = PALETTE[look.inner][1];
-  const skin = SKIN[look.skin], hair = look.face === 4 ? '#c9c7c2' : HAIR[look.hairColor], w = [-0.6, 0, 0.9][look.build];
-  const main = look.outfit === 6 ? mix(A, '#5a5044', 0.45) : look.outfit === 4 ? mix(A, '#ffffff', 0.08) : A;
-  const sleeveless = look.outfit === 5, wide = [3.4, 2.2, 3.8, 2.4, 4.2, 1.8, 3][look.outfit];
-  const n = J.neck, h = J.hip, hd = J.head;
-  const t = f.ges.t, crouch = f.crouch || 0, pitch = f.headPitch || 0, rest = f.sword.rest || 0;
-  const downish = f.mode === 'down' || f.mode === 'dead';
-  const breath = 1 + Math.sin(t * 2.4) * 0.04 + Math.sin(t * 0.9) * 0.02 - crouch * 0.06;
-  const blink = ((t + f.phase) % 3.7) > 3.53 ? 0.15 : 1;
-  const hurt = f.blood < 60 || Object.values(f.regions).some(v => v >= 2);
-  const focus = f.parryT > 0 || Math.abs(f.sword.av) > 12;
-  const flinch = f.recoilT > 0.02;
-  const grimace = flinch || Math.abs(f.sword.av) > 12 || f.regions.head >= 1;
-
-  const cutEnd = region => { const c = f.cuts && f.cuts[region]; if (!c) return null; if (f.lost.has(c.pa) || f.lost.has(c.refA) || f.lost.has(c.refB)) return null;   /* anchor joint gone: no floating stump */ const ra = J[c.refA], rb = J[c.refB]; const ang = Math.atan2(rb.y - ra.y, rb.x - ra.x) + (c.ang - c.refAng); const pj = J[c.pa]; return { x: pj.x + Math.cos(ang) * c.dist, y: pj.y + Math.sin(ang) * c.dist }; };
-  const boneCap = (pt, r) => { cap(c, pt.x, pt.y, pt.x, pt.y, r * 1.15, '#8f0b14'); cap(c, pt.x, pt.y, pt.x, pt.y, r, '#d8cdb4'); cap(c, pt.x, pt.y, pt.x, pt.y, r * 0.45, '#a33b4a'); };
-  const leg = (s, dep) => {
-    const K = J['k' + s], F = J['f' + s];
-    const region = s === 'F' ? 'legR' : 'legL';
-    const base = look.lower === 2 ? mix(main, B, 0.4) : B;
-    const colTop = look.lower === 3 && s === 'B' ? inner : base;
-    if (L.has('k' + s)) { const e = cutEnd(region); if (e) { limb3(c, h, e, 3 + w, 2.4 + w, colTop, dep); boneCap(e, 2.1); } return; }
-    if (look.lower === 1) limb3(c, h, K, 3 + w, 2.8 + w, colTop, dep);
-    else if (look.lower === 3) limb3(c, h, K, 3 + w, 2.4, base, dep);
-    else limb3(c, h, K, 3 + w, 2.4 + w, colTop, dep);
-    if (L.has('f' + s)) { const e = cutEnd(region); if (e) { limb3(c, K, e, 2.4 + w, 1.5, colTop, dep); boneCap(e, 1.7); } return; }
-    if (look.lower === 1) limb3(c, K, F, 2.6, 1.6, mix(skin === colTop ? B : skin, '#000', dep < 0 ? 0.4 : 0.15), dep);
-    else if (look.lower === 3) { limb3(c, K, F, 1.9, 1.5, mix(inner, '#000000', dep < 0 ? 0.5 : 0.25), dep); for (const u of [0.35, 0.65]) { const pp = lP(K, F, u); cap(c, pp.x - 2, pp.y, pp.x + 2, pp.y, 0.7, mx(inner, '#000', 0.45)); } }
-    else { limb3(c, K, F, 2.4 + w, 1.6 + w, mix(colTop, '#000000', dep < 0 ? 0.25 : 0.08), dep); for (const bu of [0.35, 0.65]) { const bp = lP(K, F, bu); cap(c, bp.x, bp.y, bp.x, bp.y, 2.05 - bu, mx(inner, '#000000', dep < 0 ? 0.45 : 0.2)); } }
-    const toe = dep < 0 ? 2.2 : 4.5;
-    poly(c, [[F.x - face * 2, F.y - 1], [F.x + face * toe, F.y - 1], [F.x + face * (toe - 0.5), F.y + 0.5], [F.x - face * 1.5, F.y + 0.5]], '#8a6a42');
-    rect(c, F.x - face * 1, F.y, 1, 2, '#5f472c'); rect(c, F.x + face * (toe - 1.5), F.y, 1, 2, '#5f472c');
-    cap(c, F.x - face * 1, F.y - 0.5, F.x + face * (toe - 1), F.y - 0.5, 0.3, '#5f472c');
-    cap(c, F.x - face, F.y - 1, F.x + face * 2, F.y - 2, 0.5, OUT);
-    if (look.armor > 1) limb3(c, lP(h, K, 0.45), K, 2.8, 2.5, mix(mix(B, C, 0.45), '#000000', dep < 0 ? 0.35 : 0.08), dep);
+  const J = f.joints, L = f.lost, face = f.face, A = PALETTE[look.colorA][1], B = PALETTE[look.colorB][1], C = PALETTE[look.colorC][1];
+  const n = J.neck, h = J.hip, t = f.ges.t, w = [-0.7, 0, 1.1][look.build];
+  const main = look.outfit === 6 ? mix(A, '#5a5044', 0.45) : A;
+  const M = tones(main), P2 = tones(look.lower === 2 ? mix(main, B, 0.4) : B), Ct = tones(C), S = tones(SKIN[look.skin]), I = tones(PALETTE[look.inner][1]);
+  const cutEnd = region => { const q = f.cuts && f.cuts[region]; if (!q) return null; if (L.has(q.pa) || L.has(q.refA) || L.has(q.refB)) return null; const ra = J[q.refA], rb = J[q.refB], a = Math.atan2(rb.y - ra.y, rb.x - ra.x) + (q.ang - q.refAng), p = J[q.pa]; return { x: p.x + Math.cos(a) * q.dist, y: p.y + Math.sin(a) * q.dist }; };
+  // tapered segment as a solid shape with a shade stripe underneath and a light stripe on top
+  const seg = (a, b, r0, r1, T, far) => {
+    let dx = b.x - a.x, dy = b.y - a.y; const d = hyp(dx, dy) || 1; if (d > 42) { b = { x: a.x + dx / d * 42, y: a.y + dy / d * 42 }; dx *= 42 / d; dy *= 42 / d; }
+    let nx = -dy / (hyp(dx, dy) || 1), ny = dx / (hyp(dx, dy) || 1); if (nx + ny > 0) { nx = -nx; ny = -ny; }   // normal points to the light (upper left)
+    const col = far ? T[0] : T[1];
+    poly(c, [[a.x + nx * r0, a.y + ny * r0], [b.x + nx * r1, b.y + ny * r1], [b.x - nx * r1, b.y - ny * r1], [a.x - nx * r0, a.y - ny * r0]], col);
+    cap(c, a.x, a.y, a.x, a.y, r0, col); cap(c, b.x, b.y, b.x, b.y, r1, col);
+    if (!far) { cap(c, a.x - nx * r0 * 0.55, a.y - ny * r0 * 0.55, b.x - nx * r1 * 0.55, b.y - ny * r1 * 0.55, r0 * 0.35, T[0], r1 * 0.35); cap(c, a.x + nx * (r0 - 0.7), a.y + ny * (r0 - 0.7), b.x + nx * (r1 - 0.7), b.y + ny * (r1 - 0.7), 0.5, T[2]); }
   };
-  const arm = (s, dep, part = 'all') => {
-    const E = J['e' + s], Hn = J['h' + s];
-    const region = s === 'F' ? 'armR' : 'armL', handRegion = s === 'F' ? 'handR' : 'handL';
-    const sk = mix(skin, '#000000', dep < 0 ? 0.45 : 0.12);
-    const sleeveCol = mix(main, '#000000', dep < 0 ? 0.45 : 0.1);
+  const leg = (s, far) => {
+    const K = J['k' + s], F = J['f' + s], reg = s === 'F' ? 'legR' : 'legL', hak = look.lower === 0 || look.lower === 1;
+    if (L.has('k' + s)) { const e = cutEnd(reg); if (e) { seg(h, e, 4.5 + w, 4 + w, P2, far); stump(c, e, 2.6); } return; }
+    seg(h, K, 4.2 + w, hak ? 4.6 + w : 3 + w, P2, far);
+    if (L.has('f' + s)) { const e = cutEnd(reg); if (e) { seg(K, e, 3.4 + w, 2.6, P2, far); stump(c, e, 2.2); } return; }
+    if (hak) {   // hakama flares down to a wide pleated hem
+      const hem = lP(K, F, look.lower === 0 ? 0.78 : 0.5);
+      seg(K, hem, 4.4 + w, 5.6 + w, P2, far);
+      if (!far) cap(c, h.x + (K.x - h.x) * 0.5, h.y + (K.y - h.y) * 0.5, hem.x + face, hem.y + 2, 0.4, P2[0]);
+      seg(hem, F, 2.4, 1.8, I, far);
+    } else { seg(K, F, 3 + w, 2, P2, far); seg(lP(K, F, 0.45), lP(K, F, 0.9), 2.8 + w, 2.2, I, far); }
+    const fx = Math.round(F.x), fy = Math.round(F.y);   // tabi + waraji
+    poly(c, [[fx - face * 2, fy - 3], [fx + face, fy - 3], [fx + face * 5, fy], [fx - face * 2, fy]], far ? '#3a362f' : '#57524a');
+    cap(c, fx - face * 2, fy, fx + face * 5, fy, 0.5, '#6a4e2c'); cap(c, fx + face, fy - 2, fx + face * 3, fy - 1, 0.5, '#6a4e2c');
+  };
+  const arm = (s, far) => {
+    const E = J['e' + s], H1 = J['h' + s], reg = s === 'F' ? 'armR' : 'armL', hand = s === 'F' ? 'handR' : 'handL', bare = look.outfit === 5;
+    const sh = lP(n, h, 0.12), T = bare ? S : M;
     if (L.has('neck')) return;
-    if (L.has('e' + s)) {
-      if (part !== 'fore') { const e = cutEnd(region); if (e) { if (sleeveless) limb3(c, n, e, 1.9 + w, 1.5, sk, dep); else limb3(c, n, e, 2.5 + w, 1.8, sleeveCol, dep); boneCap(e, 1.8); } else rect(c, n.x - 2, n.y + 1, 4, 4, '#7c0b14'); }
-      return;
+    if (L.has('e' + s)) { const e = cutEnd(reg); if (e) { seg(sh, e, 3.4 + w, 2.6, T, far); stump(c, e, 2); } return; }
+    if (!bare) {   // hanging kimono sleeve
+      const drop = [6, 3, 8, 4, 9, 0, 5][look.outfit], sway = Math.sin(t * 3 + (far ? 2 : 0)) * 0.7 + wind;
+      const m = lP(sh, E, 0.45);
+      poly(c, [[m.x, m.y], [E.x, E.y], [E.x - face * 1 + sway, E.y + drop], [m.x - face * 3 + sway, m.y + drop + 1]], far ? M[0] : M[1]);
+      if (drop) cap(c, E.x - face + sway, E.y + drop, m.x - face * 3 + sway, m.y + drop + 1, 0.5, far ? M[0] : Ct[1]);
     }
-    if (part !== 'fore') {
-      if (sleeveless) limb3(c, n, E, 1.9 + w, 1.5, sk, dep);
-      else { limb3(c, n, E, 2.5 + w, Math.min(wide, 3.0), sleeveCol, dep); const ep = lP(n, E, 0.94); cap(c, ep.x, ep.y, ep.x, ep.y, Math.min(wide, 3.0) * 0.95, mx(main, '#000000', dep < 0 ? 0.5 : 0.25)); const wp = lP(n, E, 0.76); cap(c, wp.x, wp.y, wp.x, wp.y, Math.min(wide, 3.0) * 0.7, mx(C, '#000000', dep < 0 ? 0.4 : 0.15)); }
-      if (look.armor === 2) limb3(c, n, lP(n, E, 0.55), 3, 3.4, mix(C, '#000000', dep < 0 ? 0.4 : 0.15), dep);
-    }
-    if (part === 'upper') return;
+    seg(sh, E, 3.6 + w, bare ? 2.4 : 3.4, T, far);
+    if (look.armor === 2 && !far) seg(sh, lP(sh, E, 0.6), 4.4 + w, 4, Ct, far);
     if (!L.has('h' + s)) {
-      limb3(c, E, Hn, 1.5, 1.1, look.armor ? mix(C, '#000000', dep < 0 ? 0.45 : 0.18) : sk, dep);
-      cap(c, Hn.x, Hn.y, Hn.x, Hn.y, 1.9, OUT); cap(c, Hn.x, Hn.y, Hn.x, Hn.y, 1.2, sk);
-      if (s === f.holder) { const dx = Math.cos(f.sword.ang), dy = Math.sin(f.sword.ang); for (let i = 0; i < 3; i++) { const x = Hn.x - dx * (1 + i * 1.4), y = Hn.y - dy * (1 + i * 1.4); cap(c, x, y, x, y, 0.9, OUT); cap(c, x, y, x, y, 0.55, mx(skin, '#000000', 0.25)); } }
-    } else { const e = cutEnd(region) || cutEnd(handRegion); if (e) { limb3(c, E, e, 1.5, 1.05, look.armor ? mix(C, '#000000', dep < 0 ? 0.45 : 0.18) : sk, dep); boneCap(e, 1.25); } }
+      seg(E, H1, 2.2, 1.6, S, far); seg(lP(E, H1, 0.15), lP(E, H1, 0.72), 2.5, 2, look.armor ? Ct : I, far);   // tekko wrap
+      cap(c, H1.x, H1.y, H1.x, H1.y, 2.1, far ? S[0] : S[1]); rect(c, H1.x - 1, H1.y - 2, 2, 1, S[2]);
+    } else { const e = cutEnd(reg) || cutEnd(hand); if (e) { seg(E, e, 2.2, 1.6, S, far); stump(c, e, 1.7); } }
   };
-
-  if (look.outer === 4 && !L.has('neck')) { const ch = chain(f, 'cape', n.x - face * 3, n.y + 1, 5, 5, wind); strand(c, ch, 2.8, 4.2, '#8d7442'); for (let i = 1; i < 5; i++) cap(c, ch[i].x - 3, ch[i].y, ch[i].x - 4, ch[i].y + 4, 0.5, '#b59a5c'); }
-  if (look.accessory === 4) cap(c, h.x + face * 6, h.y - 2, h.x - face * 17, h.y + 7, 1.4, '#1d1820');
-  if ((look.hair === 1 || look.hair === 5) && !L.has('head')) strand(c, chain(f, 'hair', hd.x - face * 5.5, hd.y - 1, look.hair === 5 ? 5 : 6, 3.2, wind), 1.6, 0.5, hair);
-  leg('B', -1); arm('B', -1, 'upper');
-  if (look.outer === 1) { const ch = chain(f, 'tail', h.x - face * 3, h.y - 6, 4, 4.5, wind); strand(c, ch, 4.6, 3.4, mix(C, '#000000', 0.2)); }
-
-  // ── torso volume: neck->hip axis, width perpendicular (front/back depth)
-  const sh = look.torso === 1 ? 1.3 : look.torso === 3 ? 0.8 : 0, waist0 = look.torso === 2 ? -0.9 : look.torso === 3 ? 1 : 0;
   const tcut = f.cuts.torso;
-  const topPt = (() => { const q = tcut ? cutEnd('torso') : n; const dx = q.x - h.x, dy = q.y - h.y, dd = hyp(dx, dy); return dd > 24 ? { x: h.x + dx / dd * 24, y: h.y + dy / dd * 24 } : { x: q.x, y: q.y }; })();
-  const tax = topPt.x - h.x, tay = topPt.y - h.y, tl = hyp(tax, tay) || 1;
-  const tnx = -tay / tl, tny = tax / tl; let fk = f._fk || (tnx * face >= 0 ? 1 : -1); if (Math.abs(tnx) > 0.25) fk = tnx * face >= 0 ? 1 : -1; f._fk = fk; // front stays front when fallen
-  const widthAt = u => (5.8 + w + sh * (1 - u) + waist0 * u) * breath * (1 - crouch * 0.05 + crouch * 0.12 * Math.max(0, 1 - u / 0.4));
-  const TP = (u, k) => { const p = lP(topPt, h, u); return [p.x + tnx * k, p.y + tny * k]; };
-  { const op = []; for (const u of [0, .25, .5, .75, 1]) op.push(TP(u, fk * (widthAt(u) + 1))); for (const u of [1, .75, .5, .25, 0]) op.push(TP(u, -fk * (widthAt(u) + 1))); }
-  const tsegs = [[0, 0.34], [0.30, 0.59], [0.55, 0.84], [0.80, 1]];
-  for (let i = tsegs.length - 1; i >= 0; i--) {
-    const [u0, u1] = tsegs[i], w0 = widthAt(u0), w1 = widthAt(u1);
-    poly(c, [TP(u0, fk * w0), TP(u1, fk * w1), TP(u1, -fk * w1), TP(u0, -fk * w0)], mx(main, '#000000', 0.14));
-  }
-  const lk = tnx >= 0 ? -1 : 1; // screen-left edge is the light side, whichever way the fighter faces
-  poly(c, [TP(0, lk * widthAt(0)), TP(1, lk * widthAt(1)), TP(1, lk * widthAt(1) * 0.3), TP(0, lk * widthAt(0) * 0.3)], mx(main, '#ffffff', 0.13));
-  poly(c, [TP(0, -lk * widthAt(0)), TP(1, -lk * widthAt(1)), TP(1, -lk * widthAt(1) * 0.5), TP(0, -lk * widthAt(0) * 0.5)], mx(main, '#000000', 0.3));
-  cap(c, h.x, h.y, h.x, h.y, widthAt(1) * 0.95, mx(main, '#000000', 0.2)); if (!tcut) cap(c, n.x, n.y, n.x, n.y, widthAt(0) * 0.9, mx(main, '#000000', 0.12)); else { const w0 = widthAt(0) * 0.9, a = TP(0, w0), b = TP(0, -w0); cap(c, a[0], a[1], b[0], b[1], 1.4, '#5e0710'); for (let i = 0; i <= 4; i++) { const q = TP(i % 2 ? 0.09 : 0, w0 * (i / 2 - 1)); cap(c, q[0], q[1], q[0], q[1], 1, '#8f0b14'); } cap(c, topPt.x, topPt.y, topPt.x, topPt.y, 0.9, '#d8cdb4'); }   // ragged wound, not a disc
-  // wrap seam, inner collar, folds that bunch when crouching
-  const lc = (u0, k0, u1, k1, col, r = 0.5) => { const a = TP(u0, k0), b = TP(u1, k1); cap(c, a[0], a[1], b[0], b[1], r, col); };
-  { const dk1 = mx(main, '#000000', 0.38), lt1 = mx(main, '#ffffff', 0.16);
-    if (look.outfit !== 2 && look.outfit !== 6 && look.outfit !== 5) { let row = 0; for (let u = 0.14; u < 0.88; u += 0.09, row++) for (let ci = 0; ci < 5; ci++) { if ((row + ci) % 2) continue; const pp = TP(u, fk * widthAt(u) * (-0.68 + ci * 0.34)); rect(c, pp[0], pp[1], 1, 1, ci > 2 ? lt1 : dk1); } }
-    for (const kf of [-0.45, 0.02, 0.48]) { lc(0.16, fk * widthAt(0.16) * kf, 0.66, fk * widthAt(0.66) * kf * 0.9, dk1, 0.4); lc(0.16, fk * widthAt(0.16) * (kf + 0.12), 0.66, fk * widthAt(0.66) * (kf + 0.12) * 0.9, lt1, 0.3); }
-    if (look.outfit === 2 || look.outfit === 6) for (const [u, kf, sz] of [[0.3, -0.4, 3], [0.52, 0.25, 2], [0.62, -0.15, 2]]) { const pp = TP(u, fk * widthAt(u) * kf); rect(c, pp[0] - 1, pp[1] - 1, sz, sz, mx(C, B, 0.4)); rect(c, pp[0] - 1, pp[1] - 1, 1, 1, lt1); rect(c, pp[0] + sz - 2, pp[1] + sz - 2, 1, 1, lt1); }
-    if (look.outfit === 4) for (const [u, kf] of [[0.32, -0.35], [0.48, 0.3]]) { const pp = TP(u, fk * widthAt(u) * kf); rect(c, pp[0], pp[1], 2, 2, '#c8a24a'); rect(c, pp[0] - 1, pp[1] + 1, 4, 1, '#c8a24a'); }
-  }
-  if (look.outfit !== 5) { lc(0.03, -fk * widthAt(0) * 0.55, 0.42, fk * widthAt(0.42) * 0.75, inner, 1.2); lc(0.03, fk * widthAt(0) * 0.55, 0.42, fk * widthAt(0.42) * 0.75, mx(main, '#000000', 0.3), 0.9); lc(0.42, fk * widthAt(0.42) * 0.75, 0.72, fk * widthAt(0.72) * 0.6, mx(main, '#000000', 0.45), 0.6); }
-  else lc(0.02, fk * widthAt(0) * 0.4, 0.4, fk * widthAt(0.4) * 0.6, skin, 1.3);
-  for (const u of [0.3, 0.45, 0.6]) lc(u, -fk * widthAt(u) * 0.8, u + 0.08 + crouch * 0.1, -fk * widthAt(u) * 0.2, mx(main, '#000000', 0.35), 0.4);
-  if (look.pattern === 1) for (const o of [-0.5, 0.2]) lc(0.15, fk * widthAt(0.15) * o, 0.9, fk * widthAt(0.9) * o, C);
-  else if (look.pattern === 2) for (let i = 0; i < 6; i++) { const p = TP(0.18 + i * 0.13, fk * (i % 2 ? 2 : -2)); rect(c, p[0], p[1], 1, 1, C); }
-  else if (look.pattern === 3) for (let i = 0; i < 10; i++) { const p = TP(0.2 + (i >> 1) * 0.15, fk * ((i % 2 ? 1 : -3) + ((i >> 1) % 2) * 2)); rect(c, p[0], p[1], 2, 2, mix(main, C, 0.5)); }
-  else if (look.pattern === 4) lc(0.82, -fk * widthAt(0.82), 0.82, fk * widthAt(0.82), C, 1);
-  if (look.outfit === 6) for (const [u, k] of [[0.3, -3], [0.7, 2], [0.9, -1]]) { const p = TP(u, fk * k); rect(c, p[0], p[1], 2, 1, '#2a241e'); }
-  if (look.outer === 2) { lc(0.05, -fk * (widthAt(0.05) + 0.6), 0.95, -fk * (widthAt(0.95) + 0.4), C, 1.6); lc(0.05, fk * (widthAt(0.05) + 0.4), 0.95, fk * (widthAt(0.95) + 0.2), C, 1.1); }
-  if (look.outer === 3) { poly(c, [TP(0, -fk * (widthAt(0) + 2)), TP(0, fk * (widthAt(0) + 2)), TP(0.35, fk * (widthAt(0.35) + 1)), TP(0.35, -fk * (widthAt(0.35) + 1))], OUT); poly(c, [TP(0, -fk * (widthAt(0) + 1.2)), TP(0, fk * (widthAt(0) + 1.2)), TP(0.35, fk * (widthAt(0.35) + 0.4)), TP(0.35, -fk * (widthAt(0.35) + 0.4))], C); }
-  if (look.armor === 1 || look.armor === 2) {
-    for (const [u0, u1] of [[0.14, 0.36], [0.34, 0.54], [0.52, 0.68]]) {
-      const acol = mix(main, look.armor === 2 ? C : '#454855', look.armor === 2 ? 0.45 : 0.5);
-      poly(c, [TP(u0, fk * (widthAt(u0) + 0.6)), TP(u1, fk * (widthAt(u1) + 0.6)), TP(u1, -fk * (widthAt(u1) + 0.6)), TP(u0, -fk * (widthAt(u0) + 0.6))], acol);
-      poly(c, [TP(u0, lk * (widthAt(u0) + 0.4)), TP(u1, lk * (widthAt(u1) + 0.4)), TP(u1, lk * (widthAt(u1) + 0.4) * 0.4), TP(u0, lk * (widthAt(u0) + 0.4) * 0.4)], mx(acol, '#ffffff', 0.22));
-      lc(u1, -fk * (widthAt(u1) + 0.6), u1, fk * (widthAt(u1) + 0.6), mx(acol, '#000000', 0.5), 0.6);
-    }
-    for (const s of [-2, 2]) lc(0.08, fk * s, 0.2, fk * s, '#c8a24a', 1);
-  }
-  if (f.stain > 0.1) { const p = TP(0.35 + f.stain * 0.2, fk * 1); rect(c, p[0] - 2, p[1], 4, 2, `rgba(110,10,16,${(f.stain * 0.5).toFixed(2)})`); }
-  // obi belt + knot at the back
-  poly(c, [TP(0.75, -fk * (widthAt(0.75) + 0.7)), TP(0.75, fk * (widthAt(0.75) + 0.7)), TP(0.94, fk * (widthAt(0.94) + 0.7)), TP(0.94, -fk * (widthAt(0.94) + 0.7))], mx(mx(C, main, 0.35), '#000000', 0.25));
-  poly(c, [TP(0.75, fk * (widthAt(0.75) + 0.7)), TP(0.94, fk * (widthAt(0.94) + 0.7)), TP(0.94, fk * (widthAt(0.94) + 0.7) * 0.3), TP(0.75, fk * (widthAt(0.75) + 0.7) * 0.3)], mx(mx(C, main, 0.35), '#ffffff', 0.12));
-  lc(0.75, -fk * (widthAt(0.75) + 0.7), 0.75, fk * (widthAt(0.75) + 0.7), look.accessory === 3 ? '#b99b63' : mx(C, '#ffffff', 0.18), 1.1); lc(0.94, -fk * (widthAt(0.94) + 0.7), 0.94, fk * (widthAt(0.94) + 0.7), mx(C, '#000000', 0.5), 0.8); lc(0.78, -fk * (widthAt(0.78) + 0.7), 0.78, fk * (widthAt(0.78) + 0.7), mx(C, '#ffffff', 0.28), 0.5); lc(0.87, -fk * (widthAt(0.87) + 0.7), 0.87, fk * (widthAt(0.87) + 0.7), mx(C, '#000000', 0.38), 0.5);
-  const knot = TP(0.85, -fk * (widthAt(0.85) + 1));
-  poly(c, [[knot[0], knot[1]], [knot[0] - face * 3, knot[1] - 2], [knot[0] - face * 1, knot[1] + 2]], mx(C, '#000000', 0.3));
-  poly(c, [[knot[0], knot[1]], [knot[0] - face * 3, knot[1] + 2], [knot[0] - face * 1, knot[1] - 1]], mx(C, '#000000', 0.15));
-  if (look.accessory === 3 || look.outfit === 4) strand(c, chain(f, 'sash', TP(0.9, fk * 3)[0], TP(0.9, fk * 3)[1], 4, 3, wind), 1, 0.6, C);
-  arm('B', -1, 'fore');
-  // scabbard (saya) follows the torso axis: worn at the hip, back-down, never detaches when downed
-  const sdd = { x: (h.x - topPt.x) / tl, y: (h.y - topPt.y) / tl }, sbv = { x: tnx * -fk, y: tny * -fk };
-  const sayaA = { x: h.x + sbv.x * 2, y: h.y + sbv.y * 2 }, sayaB = { x: h.x + sbv.x * 4 + sdd.x * 11, y: h.y + sbv.y * 4 + sdd.y * 11 + Math.sin(t * 2.1) * (0.4 + Math.abs(f.vx) * 0.01) };
-  const sayaM = { x: (sayaA.x + sayaB.x) / 2 + sdd.x * 1.5, y: (sayaA.y + sayaB.y) / 2 + sdd.y * 1.5 };
-  if (f.sword.pose) { const q = f.sword.saya, at = l => ({ x: q.x + Math.cos(q.a) * l, y: q.y + Math.sin(q.a) * l }); Object.assign(sayaA, at(0)); Object.assign(sayaM, at(12)); Object.assign(sayaB, at(24)); }
-  limb3(c, sayaA, sayaM, 1.3, 1.0, mix(C, '#241a1a', 0.55), -1);
-  limb3(c, sayaM, sayaB, 1.0, 0.55, mix(C, '#241a1a', 0.55), -1);
-  cap(c, sayaB.x, sayaB.y, sayaB.x, sayaB.y, 0.8, '#c8a24a');
-  cap(c, sayaA.x + sbv.x * 2, sayaA.y + sbv.y * 2 - 1, h.x + face * 3, h.y - 3, 0.5, '#b99b63');
+  const top = (() => { const q = tcut ? cutEnd('torso') || n : n, dx = q.x - h.x, dy = q.y - h.y, d = hyp(dx, dy); return d > 24 ? { x: h.x + dx / d * 24, y: h.y + dy / d * 24 } : q; })();
+  const tx = top.x - h.x, ty = top.y - h.y, tl = hyp(tx, ty) || 1, nx = -ty / tl, ny = tx / tl;
+  let fk = f._fk || (nx * face >= 0 ? 1 : -1); if (Math.abs(nx) > 0.25) fk = nx * face >= 0 ? 1 : -1; f._fk = fk;
+  const TP = (u, k) => { const p = lP(top, h, u); return [p.x + nx * k * fk, p.y + ny * k * fk]; };   // k>0 = front
+  const shape = (list, col) => poly(c, list.map(([u, k]) => TP(u, k)), col);
 
-  leg('F', 1);
-  // hakama drawn AFTER the front leg so the leg never slices the skirt; hem order
-  // follows the knees so crossed strides cannot bow-tie, severed sides fall back to the hip
-  if ((look.lower === 0 || look.lower === 1) && f.legs() > 0) {
-    const swayH = Math.sin(t * 6) * clamp(Math.abs(f.vx) / 60, 0, 1.4) + wind * 1.5;
-    const kF = L.has('kF') ? (cutEnd('legR') || { x: h.x + face * 8, y: GROUND - 3 }) : J.kF, kB = L.has('kB') ? (cutEnd('legL') || { x: h.x - face * 8, y: GROUND - 3 }) : J.kB;
-    const drop = look.lower === 0 ? 8 : 4;
-    const hemF = [kF.x + face * 3 + swayH, Math.min(GROUND - 1, kF.y + drop)], hemB = [kB.x - face * 3 + swayH * 0.6, Math.min(GROUND - 1, kB.y + drop)];
-    const tB = TP(0.92, -fk * (widthAt(0.92) + 1)), tF = TP(0.92, fk * (widthAt(0.92) + 1)), mid92 = TP(0.92, 0);
-    const hem = (K, sgn) => [[clamp(K.x + face * 3 * sgn + swayH * (sgn > 0 ? 1 : 0.6), h.x - 44, h.x + 44), clamp(Math.min(GROUND - 1, K.y + drop), h.y - 40, GROUND - 1)], [clamp(K.x - face * 1.5 * sgn + swayH * 0.5, h.x - 44, h.x + 44), clamp(Math.min(GROUND - 1, K.y + drop - 1), h.y - 40, GROUND - 1)]];
-    const [hF1, hF2] = hem(kF, 1), [hB1, hB2] = hem(kB, -1);
-    poly(c, [mid92, tF, hF1, hF2], mx(B, '#000000', 0.12));
-    poly(c, [tB, mid92, hB2, hB1], mx(B, '#000000', 0.3));
-    cap(c, mid92[0], mid92[1], hF2[0], hF2[1], 0.5, mx(B, '#000000', 0.45));
-    cap(c, mid92[0], mid92[1], hB1[0], hB1[1], 0.5, mx(B, '#000000', 0.5));
-    cap(c, hF1[0], hF1[1], hF2[0], hF2[1], 0.6, mx(B, '#000000', 0.4));
-    cap(c, hB2[0], hB2[1], hB1[0], hB1[1], 0.6, mx(B, '#000000', 0.55));
-    { const pmF = TP(0.92, fk * widthAt(0.92) * 0.45), pmB = TP(0.92, -fk * widthAt(0.92) * 0.45);
-      cap(c, pmF[0], pmF[1], (hF1[0] + hF2[0]) / 2, (hF1[1] + hF2[1]) / 2, 0.4, mx(B, '#ffffff', 0.18));
-      cap(c, pmB[0], pmB[1], (hB1[0] + hB2[0]) / 2, (hB1[1] + hB2[1]) / 2, 0.4, mx(B, '#000000', 0.45));
-      cap(c, mid92[0], mid92[1], (hF2[0] + hB1[0]) / 2, (hF2[1] + hB1[1]) / 2, 0.4, mx(B, '#000000', 0.4)); }
-  } else if (look.lower === 2 && f.legs() === 2) {
-    poly(c, [TP(0.9, -fk * (widthAt(0.9) + 1.2)), TP(0.9, fk * (widthAt(0.9) + 1.2)), [clamp(J.fF.x + face * 2, h.x - 44, h.x + 44), clamp(J.fF.y - 2, h.y - 44, GROUND)], [clamp(J.fB.x - face * 2, h.x - 44, h.x + 44), clamp(J.fB.y - 2, h.y - 44, GROUND)]], mx(main, '#000000', 0.22));
-  }
+  if ((look.hair === 1 || look.hair === 5) && !L.has('head')) strand(c, chain(f, 'hair', J.head.x - face * 5, J.head.y - 1, look.hair === 5 ? 5 : 6, 3.2, wind), 2.4, 0.7, tones(HAIR[look.hairColor])[1]);
+  arm('B', true); leg('B', true);
+  if (look.outer === 1) strand(c, chain(f, 'tail', h.x - face * 3, h.y - 6, 4, 4.5, wind), 5, 3.6, Ct[0]);
 
-  // ── head: 3/4 profile volume; pitch<0 = looking up (chin raised, face skyward)
-  const hr = [4.4, 4.8, 5.2][look.height], x = hd.x, y = hd.y;
-  const hrT = downish && !L.has('head') && f.headAng !== undefined ? wrap(f.headAng + Math.PI / 2) : 0;
-  f.hRot = hrT !== 0 ? hrT : (f.hRot || 0) * 0.8;
-  const _hrot = f.hRot !== 0; if (_hrot) { c.save(); c.translate(x, y); c.rotate(f.hRot); c.translate(-x, -y); }
-  const lookUp = clamp(-pitch, -0.5, 0.7), lookDown = clamp(pitch, 0, 0.7);
-  if (L.has('head')) { const he = cutEnd('head'); if (he) boneCap(he, 1.9); } else { limb3(c, n, { x, y: y + 2 }, 2.0, 1.9, skin, 0);
-  const rx = hr * (1.06 - Math.abs(pitch) * 0.12), ry = hr * (1.12 - lookUp * 0.18);
-  const headPts = [];
-  for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, cxp = Math.cos(a), syp = Math.sin(a); headPts.push([x + cxp * rx + (syp > 0.55 ? face * rx * 0.18 * syp : 0), y + syp * ry - (cxp > 0.7 ? 0 : 0)]); }
-  blob(c, x, y, Math.round(rx), Math.round(ry), mx(skin, '#000000', 0.28));
-  poly(c, headPts.filter((p, i) => Math.cos(i / 12 * 6.283) > -0.2 && Math.sin(i / 12 * 6.283) < 0.75), skin);
-  blob(c, x - rx * 0.25, y - ry * 0.42, rx * 0.5, ry * 0.32, mx(skin, '#ffffff', 0.35));
-  // jaw/chin lifts toward the sky when looking up, drops when downed
-  const chinY = y + ry * 0.78 - lookUp * 2.4 + lookDown * 1.2, chinX = x + face * rx * 0.45;
-  poly(c, [[x - face * rx * 0.4, chinY - 2], [chinX, chinY - lookUp * 1.5], [chinX - face * 1.5, chinY + 1 + lookDown]], mx(skin, '#000000', 0.18));
-  // ear on the far cheek
-  cap(c, x - face * rx * 0.45, y + 0.5 - lookUp, x - face * rx * 0.45, y + 0.5 - lookUp, 1.3, OUT);
-  cap(c, x - face * rx * 0.45, y + 0.5 - lookUp, x - face * rx * 0.45, y + 0.5 - lookUp, 0.8, mx(skin, '#000000', 0.3));
-  const fy2 = y - 1 + lookUp * 2.6 - lookDown * 0.8; // features slide down the face as it turns up
-  // hair mass follows pitch: slides back/up when looking up, hangs over brow when down
-  if (look.hair !== 4) {
-    const back = x - face * rx * 0.85;
-    poly(c, [[x + face * rx * 0.75, y - ry * 0.55 - lookDown * 1.5], [x + face * rx * 0.2, y - ry * 1.02], [back, y - ry * 0.55], [back - face * 0.5, y + ry * 0.45 + lookDown * 1.6], [back + face * 1.6, y + ry * 0.5 + lookDown * 1.6], [back + face * 2, y - ry * 0.1]], hair); cap(c, x - face * rx * 0.3, y - ry * 0.72, x - face * rx * 0.78, y - ry * 0.05, 0.5, mx(hair, '#ffffff', 0.28)); cap(c, x + face * rx * 0.1, y - ry * 0.85, x - face * rx * 0.4, y - ry * 0.3, 0.4, mx(hair, '#ffffff', 0.18));
-    cap(c, x - face * 2.5, y - 3.6 - lookUp, x + face * 1, y - 4 - lookUp, 1.5, hair);
-  }
-  // nose in profile, tilts up with the face
-  poly(c, [[x + face * rx * 0.72, fy2 + 0.5], [x + face * (rx * 0.72 + 2 - lookUp * 1.2), fy2 + 1.6 - lookUp * 1.6], [x + face * rx * 0.7, fy2 + 2.4]], mx(skin, '#000000', 0.15));
-  // brow + eye (blinks / squints when hurt or down)
-  const eyeY = fy2 - 0.4;
-  const browDrop = downish ? 0.5 : focus ? 0.7 : hurt ? -0.5 : 0;
-  cap(c, x + face * 0.6, eyeY - 1.3 - lookUp * 0.5 + browDrop, x + face * 3, eyeY - 1.9 - lookUp * 0.8 + browDrop * (focus ? -0.6 : 0.4), 0.6, hair);
-  if (blink < 1 || downish || flinch) cap(c, x + face * 1.2, eyeY + (downish ? 0.8 : 0), x + face * 2.6, eyeY + (downish ? 0.8 : 0), 0.7, '#1b0f0f');
-  else if (hurt || Math.abs(f.sword.av) > 13) { rect(c, x + face * 1 + (face < 0 ? -1 : 0), eyeY - 1, 2, 1, '#f4efe4'); rect(c, x + face * 2 + (face < 0 ? -1 : 0), eyeY - 1, 1, 1, '#1b0f0f'); }
-  else if (focus || pitch < -0.3) { rect(c, x + face * 1 + (face < 0 ? -1 : 0), eyeY - 2, 2, 3, '#f4efe4'); rect(c, x + face * 1 + (face < 0 ? -2 : 0), eyeY - 1, 1, 1, '#1b0f0f'); }
-  else { rect(c, x + face * 1 + (face < 0 ? -1 : 0), eyeY - 1, 2, 2, '#f4efe4'); rect(c, x + face * 2 + (face < 0 ? -1 : 0), eyeY - 1 - lookUp, 1, 2, '#1b0f0f'); }
-  cap(c, x - face * 1.8, eyeY + 0.2, x - face * 1.2, eyeY + 0.2, 0.5, mx(skin, '#000000', 0.4)); // far eye hint
-  cap(c, x + face * rx * 0.2, fy2 + 1.3, x + face * rx * 0.52, fy2 + 2.3, 0.4, mx(skin, '#000000', 0.28)); cap(c, x - face * rx * 0.2, chinY - 2.5, x + face * rx * 0.3, chinY - 1.5, 0.4, mx(skin, '#000000', 0.3));
-  if (look.face === 1) { rect(c, x + face * 1, y - 3, 1, 5, '#a8473d'); rect(c, x + face * 1, y + 2, 2, 1, '#a8473d'); }
-  if (look.face === 2) { poly(c, [[x + face * 0.5, chinY - 2.5], [chinX + face * 1.2, chinY - 1], [x + face * 0.8, chinY + 1.5]], hair); cap(c, x + face, y + 3 + lookUp, x + face * 3.6, y + 3 + lookUp, 1.1, hair); }
-  if (look.face === 3) { poly(c, [[x - face * rx * 0.7, chinY - 3.5], [x + face * rx * 0.85, chinY - 3], [chinX, chinY + 0.5], [x - face * rx * 0.3, chinY - 0.5]], '#4a1418'); rect(c, x + face * 2, fy2 + 2.6, 2, 1, '#d8d0c0'); }
-  else if (downish) rect(c, x + face * 1.8 + (face < 0 ? -1 : 0), fy2 + 2.4, 2, 3, '#4a0d12');
-  else if (grimace) { rect(c, x + face * 1.8 + (face < 0 ? -1 : 0), fy2 + 2.5, 2, 2, '#5a1116'); rect(c, x + face * 1.8 + (face < 0 ? -1 : 0), fy2 + 2.5, 2, 1, '#e8e2d0'); }
-  else if (hurt) cap(c, x + face * 1.6, fy2 + 3, x + face * 3, fy2 + 2.4, 0.6, mx(skin, '#000000', 0.55));
-  else cap(c, x + face * 1.6, fy2 + 2.8, x + face * 3, fy2 + 2.8 - lookUp * 0.8, 0.55, mx(skin, '#000000', 0.5)); // mouth
-  if (look.hair === 0) { const kx = x - face * 2, ky = y - ry - 1 - lookUp * 1.5; cap(c, x - face, y - ry + 1, kx - face * 2.2, ky, 1.3, hair); cap(c, kx, ky, kx, ky, 1.6, hair); rect(c, kx - 1, ky - 1, 2, 2, C); }
-  if (look.hair === 3) for (let i = 0; i < 5; i++) cap(c, x - face * i, y - 3, x - face * (i + 3), y - 7 + i * 1.6, 0.7, hair);
-  const hat = (pts, col) => { const p = pts.map(([dx2, dy2]) => [x + dx2 * face, y + dy2 - pitch * dx2 * 0.45]); poly(c, p, col); for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; cap(c, a[0], a[1], b[0], b[1], 0.5, OUT); } };
-  switch (look.headwear) {
-    case 1: hat([[-9, -2], [0, -9], [9, -2]], '#24222a'); rect(c, x - 1, y - 8, 2, 2, C); break;
-    case 2: hat([[-11, -1.5], [-5, -9.5], [5, -9.5], [11, -1.5]], '#a98c52'); break;
-    case 3: hat([[-13, -2.5], [0, -12.5], [13, -2.5]], '#c2a768'); cap(c, x - 8, y - 5.5, x + 8, y - 5.5, 0.5, '#7d6538'); break;
-    case 4: hat([[-8, 2], [-6, -6], [0, -9], [6, -6], [7, -2], [-3, -2]], '#25232c'); cap(c, x + face * 3, y - 7, x + face * 8, y - 13, 0.7, '#d8b050'); cap(c, x + face * 3, y - 7, x, y - 14, 0.7, '#d8b050'); break;
-    case 5: hat([[-5, -2], [-6, -12], [-1, -13], [4, -3]], '#17151d'); break;
-    case 6: hat([[-15, -2], [-14, -4], [-5, -5], [-4, -10], [4, -10], [5, -5], [14, -4], [15, -2]], '#3a3028'); break;
-    case 7: hat([[-8, 5], [-7, -5], [-1, -8], [6, -4], [3, -3], [-3, -2], [-3, 6]], mix(C, '#000000', 0.35)); break;
-    case 8: hat([[-8, 2], [-6, -6], [0, -8], [6, -5], [6, -2], [-3, -2]], mix(C, '#000000', 0.25)); for (const s of [-1, 1]) { cap(c, x + s * 3, y - 7, x + s * 9, y - 10, 0.9, '#d8d0b8'); cap(c, x + s * 9, y - 10, x + s * 9, y - 15, 0.5, '#d8d0b8'); } break;
-  }
-  if (look.accessory === 2) { cap(c, x - face * 4, y - 3 - lookUp, x + face * 4, y - 3 - lookUp, 0.7, C); strand(c, chain(f, 'band', x - face * 4, y - 3 - lookUp, 4, 3.5, wind), 0.7, 0.5, C); }
-  } if (_hrot) c.restore(); if (look.accessory === 1 && !L.has('neck')) { cap(c, n.x - 3, n.y, n.x + 3, n.y, 2, C); strand(c, chain(f, 'scarf', n.x - face * 3, n.y, 5, 3.6, wind), 1.8, 1, C); }
+  if (look.outer === 4 && !L.has('neck')) { const ch = chain(f, 'cape', top.x - face * 3, top.y + 1, 5, 5, wind); strand(c, ch, 3.5, 6, '#2e2619'); strand(c, ch, 1.5, 2.5, '#463a26'); }
+  if (look.accessory === 4 && !L.has('neck')) spareSheath(c, TP(0.85, 7), TP(0.05, -13));
+  // saya behind the body
+  const sA = { x: h.x, y: h.y - 2 }, sB = { x: h.x - face * 17, y: h.y + 8 + Math.sin(t * 2.1) * 0.6 };
+  if (f.sword.pose) { const q = f.sword.saya, at = l => ({ x: q.x + Math.cos(q.a) * l, y: q.y + Math.sin(q.a) * l }); Object.assign(sA, at(0)); Object.assign(sB, at(24)); }
+  cap(c, sA.x, sA.y, sB.x, sB.y, 1.6, '#2a1418', 1.1); cap(c, sA.x, sA.y - 1, sB.x, sB.y - 1, 0.5, '#7a3038'); cap(c, sB.x, sB.y, sB.x, sB.y, 1.2, '#75602f');
 
-  if (f.holder) drawSword(c, f.sword, look, f.blade || 0, face, rest);
-  arm('F', 1);
+  const [gSode, gCoat, gBanner, , , gFur] = gearOf(look), lost = L.has('neck');
+  if (gBanner && !lost) { const a = TP(0.7, -6), z = [top.x - face * 9, top.y - 22]; cap(c, a[0], a[1], z[0], z[1], 0.6, '#1c1712'); poly(c, [[z[0], z[1]], [z[0] - face * 8, z[1] + 1], [z[0] - face * 7, z[1] + 15], [z[0] + face, z[1] + 14]], Ct[1]); cap(c, z[0] - face * 4, z[1] + 3, z[0] - face * 3.5, z[1] + 12, 0.6, '#7a141c'); }
+  if (gCoat && !lost) { const sw2 = Math.sin(t * 2.6) + wind * 2, e = gCoat === 2 ? 1.95 : 1.5; const a = TP(0.2, -6), m = TP(e, -14), k = TP(e - 0.15, -2); poly(c, [a, [m[0] - face * 2 + sw2, m[1]], [k[0] + sw2, k[1]], TP(0.8, -1)], Ct[0]); cap(c, m[0] - face * 2 + sw2, m[1], k[0] + sw2, k[1], 0.5, '#6e1219'); }
+  // torso: broad shoulders tapering to the obi
+  const b = 1 + Math.sin(t * 2.4) * 0.03, sw = (7.6 + w + (look.torso === 1 ? 1.2 : 0)) * b, wa = 4.8 + w + (look.torso === 2 ? -0.8 : look.torso === 3 ? 1.2 : 0);
+  shape([[0, -sw * 0.55], [0, sw * 0.55], [0.18, sw], [0.55, sw * 0.82], [0.8, wa], [1.05, wa + 0.8], [1.05, -wa - 0.8], [0.8, -wa], [0.45, -sw * 0.8], [0.18, -sw]], M[1]);
+  shape([[0.18, -sw], [0.8, -wa], [0.8, -wa * 0.2], [0.35, -sw * 0.35], [0.05, -sw * 0.6]], M[0]);
+  shape([[0.02, sw * 0.5], [0.18, sw - 0.3], [0.5, sw * 0.82], [0.2, sw * 0.55]], M[2]);
+  if (look.outfit !== 5) {   // crossed collar
+    shape([[0, -2.5], [0, 3], [0.5, 2]], S[1]); shape([[0, -0.5], [0, 2], [0.28, 1.8]], S[0]);
+    const eri = (a, z, col, r) => { const p = TP(...a), q = TP(...z); cap(c, p[0], p[1], q[0], q[1], r, col); };
+    eri([0, -3], [0.52, 2.2], I[2], 0.9); eri([0, 3.6], [0.5, 2.2], I[1], 0.9); eri([0.5, 2.2], [0.74, -0.5], M[0], 0.5);
+  } else { shape([[0, -sw * 0.5], [0, sw * 0.5], [0.55, sw * 0.55], [0.55, -sw * 0.3]], S[1]); shape([[0.22, -1], [0.22, sw * 0.6], [0.3, sw * 0.5], [0.3, -1]], S[0]); }
+  if (look.pattern === 1) { const p = TP(0.2, -3), q = TP(0.75, -3); cap(c, p[0], p[1], q[0], q[1], 0.6, Ct[1]); }
+  else if (look.pattern === 2 || look.pattern === 3) for (const [u, k] of [[0.3, -4], [0.6, -2], [0.45, 5], [0.65, 3]]) { const p = TP(u, k); rect(c, p[0], p[1], look.pattern, look.pattern, Ct[2]); }
+  else if (look.pattern === 4) shape([[0.6, -sw * 0.8], [0.6, sw * 0.8], [0.68, sw * 0.7], [0.68, -sw * 0.7]], Ct[1]);
+  if (look.outer === 2 || look.outer === 3) { shape([[0, -sw * 0.6], [0, -1.5], [0.95, -2], [0.95, -wa - 1.5], [0.18, -sw - 0.8]], Ct[0]); shape([[0, 3], [0, sw * 0.6], [0.18, sw + 0.6], [0.9, wa + 1], [0.9, 3]], Ct[1]); }
+  if (look.armor === 1 || look.armor === 2) { const Ar = tones(look.armor === 2 ? mix(main, C, 0.5) : '#41444f'); for (const u of [0.28, 0.44, 0.6]) { shape([[u, -wa - 1.2], [u, wa + 1.2], [u + 0.13, wa + 1.2], [u + 0.13, -wa - 1.2]], Ar[1]); shape([[u, -wa - 1.2], [u, wa + 1.2], [u + 0.04, wa + 1.2], [u + 0.04, -wa - 1.2]], Ar[2]); } for (const k of [-3, 3]) { const p = TP(0.1, k), q = TP(0.3, k); cap(c, p[0], p[1], q[0], q[1], 0.6, '#7d6636'); } }
+  for (let u = 0.3; u < 0.74; u += 0.06) { const p = TP(u, -wa * 0.45); rect(c, p[0], p[1], 0.5, 1, M[2]); }
+  for (const [u, k] of [[0.35, wa * 0.55], [0.6, -wa * 0.1]]) { const p = TP(u, k), q = TP(u + 0.16, k - 2.5); cap(c, p[0], p[1], q[0], q[1], 0.25, M[0]); }
+  // obi
+  shape([[0.76, -wa - 0.6], [0.76, wa + 0.6], [0.98, wa + 0.9], [0.98, -wa - 0.9]], Ct[0]);
+  shape([[0.79, -wa - 0.6], [0.79, wa + 0.6], [0.86, wa + 0.7], [0.86, -wa - 0.7]], Ct[1]);
+  { const p = TP(0.89, -wa - 0.6), q = TP(0.89, wa + 0.8); cap(c, p[0], p[1], q[0], q[1], 0.35, '#7a141c'); }
+  const kn = TP(0.87, -wa); cap(c, kn[0], kn[1], kn[0], kn[1], 1.8, Ct[1]); strand(c, chain(f, 'sash', kn[0], kn[1], 4, 3, wind), 1.2, 0.6, Ct[1]);
+  if (tcut) { const a = TP(0, sw * 0.7), z = TP(0, -sw * 0.7); cap(c, a[0], a[1], z[0], z[1], 1.8, '#5e0710'); stump(c, top, 2.6); }
+  if (f.stain > 0.1) { const p = TP(0.4, 1); blob(c, p[0], p[1], 3, 2, `rgba(110,10,16,${(f.stain * 0.6).toFixed(2)})`); }
 
-  // wounds stick to the struck segment; severe ones drip downward
+  if (gSode && !lost) { const Ar = tones('#34363d'), n2 = gSode === 2 ? 3 : 2; for (let i = 0; i < n2; i++) { const u = 0.08 + i * 0.13, r = 7.5 + gSode + i * 1.2; shape([[u, -r], [u, -1], [u + 0.12, -1], [u + 0.12, -r - 0.6]], Ar[1]); const p = TP(u, -r), q = TP(u, -1); cap(c, p[0], p[1], q[0], q[1], 0.35, Ar[2]); const a = TP(u + 0.11, -r), b2 = TP(u + 0.11, -1); cap(c, a[0], a[1], b2[0], b2[1], 0.25, '#6e1219'); } }
+  if (gFur && !lost) for (let i = 0; i < 16; i++) { const u = 0.03 + (i % 4) * 0.035, k = -10 + i * 0.9, p = TP(u, k), col = ['#2a211a', '#41352a', '#56483a'][i % 3]; cap(c, p[0], p[1], p[0] - face * 1.5, p[1] + 3 + (i * 7) % 4, 1.6, col, 0.3); }
+  leg('F', false);
+  if ((look.lower === 0 || look.lower === 1) && f.legs() > 0) { shape([[0.95, -wa - 0.9], [0.95, wa + 0.9], [1.28, wa + 1.6], [1.2, 0], [1.3, -wa - 1.6]], P2[1]);
+    for (const k of [-0.6, -0.15, 0.3, 0.75]) { const p = TP(0.99, wa * k), q = TP(1.25, (wa + 1) * k); cap(c, p[0], p[1], q[0], q[1], 0.25, P2[0]); cap(c, p[0] + 0.5, p[1], q[0] + 0.5, q[1], 0.25, P2[2]); } }
+
+  if (L.has('head')) { const e = cutEnd('head'); if (e) stump(c, e, 2.2); }
+  else { seg(n, lP(n, J.head, 0.6), 2.2, 2, S, false); headArt(c, f, look, wind); }
+  if (look.accessory === 1 && !L.has('neck')) { cap(c, n.x - 3, n.y + 1, n.x + 3, n.y + 1, 2.2, Ct[1]); strand(c, chain(f, 'scarf', n.x - face * 3, n.y, 5, 3.6, wind), 2.2, 1, Ct[1]); }
+
+  if (f.holder) drawSword(c, f.sword, look, f.blade || 0, face, f.sword.rest || 0);
+  arm('F', false);
+
   for (const wd of f.wounds) {
     if (L.has(wd.a) || L.has(wd.b)) continue;
-    const a = J[wd.a], b = J[wd.b];
-    let px = a.x + (b.x - a.x) * wd.t, py = a.y + (b.y - a.y) * wd.t;
-    if (wd.cut) { const ce = cutEnd(wd.cut); if (ce) { px = ce.x; py = ce.y; } }
+    const a = J[wd.a], z = J[wd.b]; let px = a.x + (z.x - a.x) * wd.t, py = a.y + (z.y - a.y) * wd.t;
+    if (wd.cut) { const e = cutEnd(wd.cut); if (e) { px = e.x; py = e.y; } }
     const dx = Math.cos(wd.ang) * wd.len / 2, dy = Math.sin(wd.ang) * wd.len / 2;
     cap(c, px - dx, py - dy, px + dx, py + dy, wd.depth >= 2 ? 1 : 0.5, '#8f0b16');
-    if (wd.depth >= 2) { cap(c, px - dx * 0.6, py - dy * 0.6, px + dx * 0.6, py + dy * 0.6, 0.5, '#3a0206'); cap(c, px - dx * 0.5, py - dy * 0.5, px + dx * 0.5, py + dy * 0.5, 0.4, '#d8cdb4'); if (f.alive || f.modeT < 1.2) { if (Math.random() < 0.03 * wd.depth) gore.emit('blood', px, py, (Math.random() - 0.5) * 6, 12, 1.5, '#78060f', 1); } }
+    if (wd.depth >= 2) { cap(c, px - dx * 0.5, py - dy * 0.5, px + dx * 0.5, py + dy * 0.5, 0.5, '#3a0206'); if ((f.alive || f.modeT < 1.2) && Math.random() < 0.03 * wd.depth) gore.emit('blood', px, py, (Math.random() - 0.5) * 20, 10, 2, '#99101a', 1); }
   }
 }
-function paintHead(c, f, look, wind = 0) {
-  const J = f.joints, L = f.lost, face = f.face, A = PALETTE[look.colorA][1], B = PALETTE[look.colorB][1], C = PALETTE[look.colorC][1], inner = PALETTE[look.inner][1];
-  const skin = SKIN[look.skin], hair = look.face === 4 ? '#c9c7c2' : HAIR[look.hairColor], w = [-0.6, 0, 0.9][look.build];
-  const main = look.outfit === 6 ? mix(A, '#5a5044', 0.45) : look.outfit === 4 ? mix(A, '#ffffff', 0.08) : A;
-  const sleeveless = look.outfit === 5, wide = [3.4, 2.2, 3.8, 2.4, 4.2, 1.8, 3][look.outfit];
-  const n = J.neck, h = J.hip, hd = J.head;
-  const t = f.ges.t, crouch = f.crouch || 0, pitch = f.headPitch || 0, rest = f.sword.rest || 0;
-  const downish = f.mode === 'down' || f.mode === 'dead';
-  const breath = 1 + Math.sin(t * 2.4) * 0.04 + Math.sin(t * 0.9) * 0.02 - crouch * 0.06;
-  const blink = ((t + f.phase) % 3.7) > 3.53 ? 0.15 : 1;
-  const hurt = f.blood < 60 || Object.values(f.regions).some(v => v >= 2);
-  const focus = f.parryT > 0 || Math.abs(f.sword.av) > 12;
-  const flinch = f.recoilT > 0.02;
-  const grimace = flinch || Math.abs(f.sword.av) > 12 || f.regions.head >= 1;
-
-  const cutEnd = region => { const c = f.cuts && f.cuts[region]; if (!c) return null; if (f.lost.has(c.pa) || f.lost.has(c.refA) || f.lost.has(c.refB)) return null;   /* anchor joint gone: no floating stump */ const ra = J[c.refA], rb = J[c.refB]; const ang = Math.atan2(rb.y - ra.y, rb.x - ra.x) + (c.ang - c.refAng); const pj = J[c.pa]; return { x: pj.x + Math.cos(ang) * c.dist, y: pj.y + Math.sin(ang) * c.dist }; };
-  const boneCap = (pt, r) => { cap(c, pt.x, pt.y, pt.x, pt.y, r * 1.15, '#8f0b14'); cap(c, pt.x, pt.y, pt.x, pt.y, r, '#d8cdb4'); cap(c, pt.x, pt.y, pt.x, pt.y, r * 0.45, '#a33b4a'); };
-  // ── head: 3/4 profile volume; pitch<0 = looking up (chin raised, face skyward)
-  const hr = [4.4, 4.8, 5.2][look.height], x = hd.x, y = hd.y;
-  const hrT = downish && !L.has('head') && f.headAng !== undefined ? wrap(f.headAng + Math.PI / 2) : 0;
-  f.hRot = hrT !== 0 ? hrT : (f.hRot || 0) * 0.8;
-  const _hrot = f.hRot !== 0; if (_hrot) { c.save(); c.translate(x, y); c.rotate(f.hRot); c.translate(-x, -y); }
-  const lookUp = clamp(-pitch, -0.5, 0.7), lookDown = clamp(pitch, 0, 0.7);
-  if (L.has('head')) { const he = cutEnd('head'); if (he) boneCap(he, 1.9); } else { limb3(c, n, { x, y: y + 2 }, 2.0, 1.9, skin, 0);
-  const rx = hr * (1.06 - Math.abs(pitch) * 0.12), ry = hr * (1.12 - lookUp * 0.18);
-  const headPts = [];
-  for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, cxp = Math.cos(a), syp = Math.sin(a); headPts.push([x + cxp * rx + (syp > 0.55 ? face * rx * 0.18 * syp : 0), y + syp * ry - (cxp > 0.7 ? 0 : 0)]); }
-  blob(c, x, y, Math.round(rx), Math.round(ry), mx(skin, '#000000', 0.28));
-  poly(c, headPts.filter((p, i) => Math.cos(i / 12 * 6.283) > -0.2 && Math.sin(i / 12 * 6.283) < 0.75), skin);
-  blob(c, x - rx * 0.25, y - ry * 0.42, rx * 0.5, ry * 0.32, mx(skin, '#ffffff', 0.35));
-  // jaw/chin lifts toward the sky when looking up, drops when downed
-  const chinY = y + ry * 0.78 - lookUp * 2.4 + lookDown * 1.2, chinX = x + face * rx * 0.45;
-  poly(c, [[x - face * rx * 0.4, chinY - 2], [chinX, chinY - lookUp * 1.5], [chinX - face * 1.5, chinY + 1 + lookDown]], mx(skin, '#000000', 0.18));
-  // ear on the far cheek
-  cap(c, x - face * rx * 0.45, y + 0.5 - lookUp, x - face * rx * 0.45, y + 0.5 - lookUp, 1.3, OUT);
-  cap(c, x - face * rx * 0.45, y + 0.5 - lookUp, x - face * rx * 0.45, y + 0.5 - lookUp, 0.8, mx(skin, '#000000', 0.3));
-  const fy2 = y - 1 + lookUp * 2.6 - lookDown * 0.8; // features slide down the face as it turns up
-  // hair mass follows pitch: slides back/up when looking up, hangs over brow when down
-  if (look.hair !== 4) {
-    const back = x - face * rx * 0.85;
-    poly(c, [[x + face * rx * 0.75, y - ry * 0.55 - lookDown * 1.5], [x + face * rx * 0.2, y - ry * 1.02], [back, y - ry * 0.55], [back - face * 0.5, y + ry * 0.45 + lookDown * 1.6], [back + face * 1.6, y + ry * 0.5 + lookDown * 1.6], [back + face * 2, y - ry * 0.1]], hair); cap(c, x - face * rx * 0.3, y - ry * 0.72, x - face * rx * 0.78, y - ry * 0.05, 0.5, mx(hair, '#ffffff', 0.28)); cap(c, x + face * rx * 0.1, y - ry * 0.85, x - face * rx * 0.4, y - ry * 0.3, 0.4, mx(hair, '#ffffff', 0.18));
-    cap(c, x - face * 2.5, y - 3.6 - lookUp, x + face * 1, y - 4 - lookUp, 1.5, hair);
+function paintHead(c, f, look, wind = 0) { headArt(c, f, look, wind); }
+function spareSheath(c, a, b) {
+  cap(c, a[0], a[1], b[0], b[1], 1.3, '#15121a'); cap(c, a[0], a[1] - 0.7, b[0], b[1] - 0.7, 0.25, '#6d6478');
+  cap(c, b[0], b[1], b[0], b[1], 1.3, '#75602f'); const m = lP({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, 0.7); cap(c, m.x - 1, m.y - 1, m.x + 1, m.y + 1, 0.4, '#9c2c34');
+}
+function debrisCloth(c, d, look) {
+  const p = d.pts, T = tones(PALETTE[look.colorA][1]), C = tones(PALETTE[look.colorC][1]), P = tones(PALETTE[look.colorB][1]);
+  const sleeve = (a, b, r) => { if (look.outfit === 5) return; limb3(c, a, b, 3.4, r, T[1]); cap(c, b.x, b.y, b.x, b.y + 2, r * 0.8, T[0]); };
+  if (d.kind === 'leg') { if (look.lower < 2 && p[1]) { limb3(c, p[0], p[1], 4.6, 5.2, P[1]); cap(c, p[0].x, p[0].y, p[1].x, p[1].y, 0.3, P[0]); } return; }
+  if (d.kind === 'arm') { if (p[1]) sleeve(p[0], p[1], 3.6); return; }
+  if (d.kind !== 'tor') return;
+  if (!d.head) { // shoulders and both sleeves
+    for (let i = 0; i + 1 < p.length; i++) { const hand = (i === 0 && p.length > 2) || i === p.length - 2; if (!hand) sleeve(p[i], p[i + 1], 3.6); }
+    return;
   }
-  // nose in profile, tilts up with the face
-  poly(c, [[x + face * rx * 0.72, fy2 + 0.5], [x + face * (rx * 0.72 + 2 - lookUp * 1.2), fy2 + 1.6 - lookUp * 1.6], [x + face * rx * 0.7, fy2 + 2.4]], mx(skin, '#000000', 0.15));
-  // brow + eye (blinks / squints when hurt or down)
-  const eyeY = fy2 - 0.4;
-  const browDrop = downish ? 0.5 : focus ? 0.7 : hurt ? -0.5 : 0;
-  cap(c, x + face * 0.6, eyeY - 1.3 - lookUp * 0.5 + browDrop, x + face * 3, eyeY - 1.9 - lookUp * 0.8 + browDrop * (focus ? -0.6 : 0.4), 0.6, hair);
-  if (blink < 1 || downish || flinch) cap(c, x + face * 1.2, eyeY + (downish ? 0.8 : 0), x + face * 2.6, eyeY + (downish ? 0.8 : 0), 0.7, '#1b0f0f');
-  else if (hurt || Math.abs(f.sword.av) > 13) { rect(c, x + face * 1 + (face < 0 ? -1 : 0), eyeY - 1, 2, 1, '#f4efe4'); rect(c, x + face * 2 + (face < 0 ? -1 : 0), eyeY - 1, 1, 1, '#1b0f0f'); }
-  else if (focus || pitch < -0.3) { rect(c, x + face * 1 + (face < 0 ? -1 : 0), eyeY - 2, 2, 3, '#f4efe4'); rect(c, x + face * 1 + (face < 0 ? -2 : 0), eyeY - 1, 1, 1, '#1b0f0f'); }
-  else { rect(c, x + face * 1 + (face < 0 ? -1 : 0), eyeY - 1, 2, 2, '#f4efe4'); rect(c, x + face * 2 + (face < 0 ? -1 : 0), eyeY - 1 - lookUp, 1, 2, '#1b0f0f'); }
-  cap(c, x - face * 1.8, eyeY + 0.2, x - face * 1.2, eyeY + 0.2, 0.5, mx(skin, '#000000', 0.4)); // far eye hint
-  cap(c, x + face * rx * 0.2, fy2 + 1.3, x + face * rx * 0.52, fy2 + 2.3, 0.4, mx(skin, '#000000', 0.28)); cap(c, x - face * rx * 0.2, chinY - 2.5, x + face * rx * 0.3, chinY - 1.5, 0.4, mx(skin, '#000000', 0.3));
-  if (look.face === 1) { rect(c, x + face * 1, y - 3, 1, 5, '#a8473d'); rect(c, x + face * 1, y + 2, 2, 1, '#a8473d'); }
-  if (look.face === 2) { poly(c, [[x + face * 0.5, chinY - 2.5], [chinX + face * 1.2, chinY - 1], [x + face * 0.8, chinY + 1.5]], hair); cap(c, x + face, y + 3 + lookUp, x + face * 3.6, y + 3 + lookUp, 1.1, hair); }
-  if (look.face === 3) { poly(c, [[x - face * rx * 0.7, chinY - 3.5], [x + face * rx * 0.85, chinY - 3], [chinX, chinY + 0.5], [x - face * rx * 0.3, chinY - 0.5]], '#4a1418'); rect(c, x + face * 2, fy2 + 2.6, 2, 1, '#d8d0c0'); }
-  else if (downish) rect(c, x + face * 1.8 + (face < 0 ? -1 : 0), fy2 + 2.4, 2, 3, '#4a0d12');
-  else if (grimace) { rect(c, x + face * 1.8 + (face < 0 ? -1 : 0), fy2 + 2.5, 2, 2, '#5a1116'); rect(c, x + face * 1.8 + (face < 0 ? -1 : 0), fy2 + 2.5, 2, 1, '#e8e2d0'); }
-  else if (hurt) cap(c, x + face * 1.6, fy2 + 3, x + face * 3, fy2 + 2.4, 0.6, mx(skin, '#000000', 0.55));
-  else cap(c, x + face * 1.6, fy2 + 2.8, x + face * 3, fy2 + 2.8 - lookUp * 0.8, 0.55, mx(skin, '#000000', 0.5)); // mouth
-  if (look.hair === 0) { const kx = x - face * 2, ky = y - ry - 1 - lookUp * 1.5; cap(c, x - face, y - ry + 1, kx - face * 2.2, ky, 1.3, hair); cap(c, kx, ky, kx, ky, 1.6, hair); rect(c, kx - 1, ky - 1, 2, 2, C); }
-  if (look.hair === 3) for (let i = 0; i < 5; i++) cap(c, x - face * i, y - 3, x - face * (i + 3), y - 7 + i * 1.6, 0.7, hair);
-  const hat = (pts, col) => { const p = pts.map(([dx2, dy2]) => [x + dx2 * face, y + dy2 - pitch * dx2 * 0.45]); poly(c, p, col); for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; cap(c, a[0], a[1], b[0], b[1], 0.5, OUT); } };
-  switch (look.headwear) {
-    case 1: hat([[-9, -2], [0, -9], [9, -2]], '#24222a'); rect(c, x - 1, y - 8, 2, 2, C); break;
-    case 2: hat([[-11, -1.5], [-5, -9.5], [5, -9.5], [11, -1.5]], '#a98c52'); break;
-    case 3: hat([[-13, -2.5], [0, -12.5], [13, -2.5]], '#c2a768'); cap(c, x - 8, y - 5.5, x + 8, y - 5.5, 0.5, '#7d6538'); break;
-    case 4: hat([[-8, 2], [-6, -6], [0, -9], [6, -6], [7, -2], [-3, -2]], '#25232c'); cap(c, x + face * 3, y - 7, x + face * 8, y - 13, 0.7, '#d8b050'); cap(c, x + face * 3, y - 7, x, y - 14, 0.7, '#d8b050'); break;
-    case 5: hat([[-5, -2], [-6, -12], [-1, -13], [4, -3]], '#17151d'); break;
-    case 6: hat([[-15, -2], [-14, -4], [-5, -5], [-4, -10], [4, -10], [5, -5], [14, -4], [15, -2]], '#3a3028'); break;
-    case 7: hat([[-8, 5], [-7, -5], [-1, -8], [6, -4], [3, -3], [-3, -2], [-3, 6]], mix(C, '#000000', 0.35)); break;
-    case 8: hat([[-8, 2], [-6, -6], [0, -8], [6, -5], [6, -2], [-3, -2]], mix(C, '#000000', 0.25)); for (const s of [-1, 1]) { cap(c, x + s * 3, y - 7, x + s * 9, y - 10, 0.9, '#d8d0b8'); cap(c, x + s * 9, y - 10, x + s * 9, y - 15, 0.5, '#d8d0b8'); } break;
-  }
-  if (look.accessory === 2) { cap(c, x - face * 4, y - 3 - lookUp, x + face * 4, y - 3 - lookUp, 0.7, C); strand(c, chain(f, 'band', x - face * 4, y - 3 - lookUp, 4, 3.5, wind), 0.7, 0.5, C); }
-  } if (_hrot) c.restore();
+  const a = p[0], b = p[1]; if (!b) return;
+  const dx = b.x - a.x, dy = b.y - a.y, l = hyp(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+  const at = (u, k) => [a.x + dx * u + nx * k, a.y + dy * u + ny * k];
+  if (look.outer === 4) poly(c, [at(1, -4), at(1, -7), at(-0.4, -9), at(-0.2, -3)], '#8a7040');
+  if (look.accessory === 4) spareSheath(c, at(0.1, 7), at(1.1, -11));
+  poly(c, [at(0, 5.5), at(0.7, 7.5), at(1, 4), at(1, -4), at(0.7, -7.5), at(0, -5.5)], T[1]);
+  poly(c, [at(0, -5.5), at(0.7, -7.5), at(1, -4), at(0.5, -2)], T[0]);
+  cap(c, ...at(1, -2.5), ...at(0.3, 2), 0.8, '#6e1219'); cap(c, ...at(1, 2.5), ...at(0.3, 2), 0.8, T[2]);
+  if (look.armor === 1 || look.armor === 2) for (const u of [0.15, 0.4]) cap(c, ...at(u, -5.5), ...at(u, 5.5), 1.3, look.armor === 2 ? C[1] : '#41444f');
+  if (look.outer === 2 || look.outer === 3) cap(c, ...at(1, 4.5), ...at(0.05, 4.5), 1.4, C[1]);
+  if (look.accessory === 1) { cap(c, ...at(1, -3), ...at(1, 3), 2, C[1]); cap(c, ...at(1, -3), ...at(0.4, -9), 1.2, C[1]); }
 }
 function drawDebris(c, d, look) {
   const p = d.pts;
@@ -2051,17 +2101,18 @@ function drawDebris(c, d, look) {
   const col = d.kind === 'leg' ? PALETTE[look.colorB][1] : PALETTE[look.colorA][1];
   if (d.kind === 'hea' || d.head) {
     const o = d.owner, hd2 = p[p.length - 1], nk = p[p.length - 2] || p[0];
-    if (d.kind !== 'hea') for (let i = 1; i < p.length - 1; i++) limb3(c, p[i - 1], p[i], 3.2, 2.2, col, 0);
+    if (d.kind !== 'hea') for (let i = 1; i < p.length - 1; i++) limb3(c, p[i - 1], p[i], 5, 3.6, col, 0);
     if (o && o.sword) {
       const f2 = d.f2 || (d.f2 = { joints: { head: hd2, neck: nk, hip: p[0] }, lost: new Set(), face: o.face, ges: o.ges, sword: o.sword, regions: o.regions || {}, cuts: {}, wounds: [], mode: 'dead', phase: o.phase || 0, blood: o.blood ?? 100, parryT: 0, recoilT: 0, crouch: 0, headPitch: 0, hRot: 0 });
       f2.joints.head = hd2; f2.joints.neck = nk; f2.joints.hip = nk; f2.headAng = Math.atan2(hd2.y - nk.y, hd2.x - nk.x);
       paintHead(c, f2, look);
-      cap(c, nk.x, nk.y, nk.x, nk.y, 1.9, '#8f0b14'); cap(c, nk.x, nk.y, nk.x, nk.y, 1.5, '#d8cdb4'); cap(c, nk.x, nk.y, nk.x, nk.y, 0.7, '#a33b4a');
+      stump(c, nk, 1.8);
     }
-  } else for (let i = 1; i < p.length; i++) limb3(c, p[i - 1], p[i], d.kind === 'leg' ? 3 : 2, d.kind === 'leg' ? 2 : 1.5, i === p.length - 1 && d.kind !== 'leg' ? SKIN[look.skin] : col, 0);
+  } else for (let i = 1; i < p.length; i++) limb3(c, p[i - 1], p[i], d.kind === 'leg' ? 4.4 : 3.2, d.kind === 'leg' ? 3 : 2, i === p.length - 1 && d.kind !== 'leg' ? SKIN[look.skin] : col, 0);
+  debrisCloth(c, d, look);
   { const q = p[0], rest = Math.max(...p.map(z => z.y)) > GROUND - 5, pool = Math.min(1, (d.age || 0) / 3);
     if (rest) { const pc = p.reduce((a, z) => a + z.x, 0) / p.length; blob(c, pc, GROUND + 1, 3 + pool * 7, 1.2 + pool * 1.2, 'rgba(95,6,12,0.75)'); blob(c, pc, GROUND + 1, 2 + pool * 4, 0.8 + pool * 0.6, 'rgba(150,12,22,0.8)'); }
-    cap(c, q.x, q.y, q.x, q.y, 2.3, '#5e0710'); cap(c, q.x, q.y, q.x, q.y, 1.9, '#8f0b14'); cap(c, q.x, q.y, q.x, q.y, 1.3, '#d8cdb4'); cap(c, q.x, q.y, q.x, q.y, 0.55, '#a33b4a');
+    stump(c, q, 2.1); if (d.kind === 'tor' && p[1]) { const a = Math.atan2(p[1].y - q.y, p[1].x - q.x); for (let i = 1; i < 4; i++) { const bx = q.x + Math.cos(a) * i * 2.2, by = q.y + Math.sin(a) * i * 2.2; cap(c, bx, by, bx - Math.sin(a) * 3, by + Math.cos(a) * 3, 0.35, '#e8dfc4'); cap(c, bx, by, bx + Math.sin(a) * 3, by - Math.cos(a) * 3, 0.35, '#b7a987'); } }
     const sp = p[1]; if (sp) { const a = Math.atan2(sp.y - q.y, sp.x - q.x); cap(c, q.x + Math.cos(a) * 1.5, q.y + Math.sin(a) * 1.5, q.x + Math.cos(a) * 4, q.y + Math.sin(a) * 4, 0.9, 'rgba(120,8,16,0.9)'); } }
 }
 class Shadows {
@@ -2322,7 +2373,7 @@ class UI {
 
 const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const view = document.getElementById('game'), vx = view.getContext('2d', { alpha: false });
-const pv = make(W, H), world = make(W, H), wx = world.getContext('2d', { alpha: false, willReadFrequently: true });
+const pv = make(W * RS, H * RS), world = make(W * RS, H * RS), wx = world.getContext('2d', { alpha: false, willReadFrequently: true });
 const data = load(), input = new Input(view, data.settings), gore = new Gore(make), audio = new Audio(), env = new Environment(make), shadows = new Shadows(make), ui = new UI();
 Object.assign(audio.vol, { master: data.settings.master, music: data.settings.music, sfx: data.settings.sfx });
 
@@ -2380,14 +2431,14 @@ function go(s) { screen = s; notice = ''; input.active = s === 'duel'; if (s !==
 function settingsChanged() { const s = data.settings; Object.assign(audio.vol, { master: s.master, music: s.music, sfx: s.sfx }); audio.apply(); resize(); bgmSync(); store(data); }
 function loadScene(id) { gore.clear(); env.load(id); gore.surface = env.env.surface; gore.wet = env.env.weather === 'rain'; }
 function dress(f, look) { f.look = look; f.cloth = PALETTE[look.colorA][1]; f.blade = 0; return f; }
-function makePreview() { preview = dress(new Fighter(95, 1, null), data.look); }
+function makePreview() { applyStyle(data.look); preview = dress(new Fighter(95, 1, null), data.look); }
 
 function startDuel() {
   bgmPick();
   if (!data.run) data.run = newRun((Date.now() % 1e9) | 0);
   duel = nextDuel(data.run); loadScene(duel.env);
   match = createWorld(data.run.carry, null);
-  dress(match.fighters[0], data.look); dress(match.fighters[1], duel.look);
+  applyStyle(data.look); dress(match.fighters[0], data.look); dress(match.fighters[1], duel.look);
   match.fighters[0].stain = data.run.carry?.wounds.length ? 0.4 : 0;
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel');
 }
@@ -2450,7 +2501,7 @@ function impLut(tier, inv) {
 // full-screen colour-remap shader: every pixel's luminance is mapped onto a tinted gradient; alternates with its negative
 function drawImpactFrame(c, im) {
   const ph = (clock - im.t0) / im.dur; if (ph >= 1) return;
-  const inv = ph > 0.5 ? 1 : 0, kk2 = im.tier * 2 + inv, L = impLut(im.tier, inv), id = c.getImageData(0, 0, W, H), d = id.data;
+  const inv = ph > 0.5 ? 1 : 0, kk2 = im.tier * 2 + inv, L = impLut(im.tier, inv), id = c.getImageData(0, 0, c.canvas.width, c.canvas.height), d = id.data;
   let L32 = IMP_LUT32[kk2]; if (!L32) { L32 = IMP_LUT32[kk2] = new Uint32Array(256); for (let l = 0; l < 256; l++) L32[l] = (255 << 24) | (L[l * 3 + 2] << 16) | (L[l * 3 + 1] << 8) | L[l * 3]; }
   const u32 = new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
   for (let i = 0; i < u32.length; i++) { const u = u32[i]; u32[i] = L32[((u & 255) * 77 + ((u >> 8) & 255) * 151 + ((u >> 16) & 255) * 28) >> 8] | (u & 0xff000000); }
@@ -2468,7 +2519,7 @@ function vignetteSprite() {
 function drawWorld() {
   const sh = gore.shake;
   const sx = (Math.random() - 0.5) * sh, sy = (Math.random() - 0.5) * sh;
-  wx.imageSmoothingEnabled = false;
+  wx.setTransform(RS, 0, 0, RS, 0, 0); wx.imageSmoothingEnabled = false;
   wx.fillStyle = '#05040a'; wx.fillRect(0, 0, W, H);
   wx.save(); wx.translate(Math.round(sx), Math.round(sy));
   env.view = Sk.view; env.drawBack(wx, cam);
@@ -2476,7 +2527,7 @@ function drawWorld() {
   const inMatch = match && ['duel', 'pause', 'victory', 'defeat'].includes(screen);
   if (inMatch) {
     shadows.draw(wx, TUT && TUT.solo ? [match.fighters[0]] : match.fighters, env.env.time === 'dusk' ? 0.7 : env.env.time === 'dawn' ? -0.7 : 0.25);
-    for (const d of match.debris) drawDebris(wx, d, d.owner.look);
+    wx.hd = RS; for (const d of match.debris) drawDebris(wx, d, d.owner.look); wx.hd = 0;
     const order = match.fighters[0].alive ? [1, 0] : [0, 1];
     for (const i of order) if (!(i && TUT && TUT.solo)) drawFighter(wx, match.fighters[i], match.fighters[i].look, env.wind);
     gore.draw(wx); Sk.drawWorld(wx);
@@ -2546,24 +2597,25 @@ const vib = () => {};
 const FXB = { o: null };
 function shadeFx(c, ca, sh) {
   if (!ca && !sh) return;
-  const id = c.getImageData(0, 0, W, H), s = id.data; if (!FXB.o) FXB.o = new Uint8ClampedArray(s.length); const d = FXB.o;
+  const k0 = c.canvas.width / W, Wd = c.canvas.width, Hd = c.canvas.height; ca = Math.round(ca * k0); if (sh) sh = { x: sh.x * k0, y: sh.y * k0, r: sh.r * k0, w: sh.w * k0, a: sh.a * k0 };
+  const id = c.getImageData(0, 0, Wd, Hd), s = id.data; if (!FXB.o) FXB.o = new Uint8ClampedArray(s.length); const d = FXB.o;
   const expTab = FXB.tab || (FXB.tab = (() => { const t = new Float32Array(513); for (let i = 0; i < 513; i++) { const k = i / 64 - 4; t[i] = Math.exp(-k * k); } return t; })());
-  const W1 = W - 1, H1 = H - 1, caR = Math.round(ca);
+  const W1 = Wd - 1, H1 = Hd - 1, caR = Math.round(ca);
   if (!sh) {
-    for (let y = 0; y < H; y++) { const rb = y * W * 4;
-      for (let x = 0; x < W; x++) { const i = rb + x * 4; let xr = x + caR; if (xr > W1) xr = W1; let xb = x - caR; if (xb < 0) xb = 0; d[i] = s[rb + xr * 4]; d[i + 1] = s[i + 1]; d[i + 2] = s[rb + xb * 4 + 2]; d[i + 3] = 255; }
+    for (let y = 0; y < Hd; y++) { const rb = y * Wd * 4;
+      for (let x = 0; x < Wd; x++) { const i = rb + x * 4; let xr = x + caR; if (xr > W1) xr = W1; let xb = x - caR; if (xb < 0) xb = 0; d[i] = s[rb + xr * 4]; d[i + 1] = s[i + 1]; d[i + 2] = s[rb + xb * 4 + 2]; d[i + 3] = 255; }
     }
   } else {
     const band = sh.w * 3.2, rb2 = (sh.r + band) * (sh.r + band), ra2 = sh.r > band ? (sh.r - band) * (sh.r - band) : -1;
-    for (let y = 0; y < H; y++) {
-      const dyv = y - sh.y, dy2 = dyv * dyv, rb = y * W * 4;
-      for (let x = 0; x < W; x++) {
+    for (let y = 0; y < Hd; y++) {
+      const dyv = y - sh.y, dy2 = dyv * dyv, rb = y * Wd * 4;
+      for (let x = 0; x < Wd; x++) {
         const i = rb + x * 4, dx = x - sh.x, dd2 = dx * dx + dy2;
         if (dd2 >= ra2 && dd2 <= rb2) {
           const dd = Math.sqrt(dd2) || 1, k = (dd - sh.r) / sh.w, off = sh.a * expTab[Math.max(0, Math.min(512, Math.round(k * 64) + 256))];
           const sx = x - dx / dd * off, sy = y - dyv / dd * off;
           const yy = Math.min(H1, Math.max(0, Math.round(sy))), xg = Math.min(W1, Math.max(0, Math.round(sx))), xr = Math.min(W1, Math.max(0, xg + ca)), xb = Math.min(W1, Math.max(0, xg - ca));
-          d[i] = s[(yy * W + xr) * 4]; d[i + 1] = s[(yy * W + xg) * 4 + 1]; d[i + 2] = s[(yy * W + xb) * 4 + 2];
+          d[i] = s[(yy * Wd + xr) * 4]; d[i + 1] = s[(yy * Wd + xg) * 4 + 1]; d[i + 2] = s[(yy * Wd + xb) * 4 + 2];
         } else {
           let xr = x + caR; if (xr > W1) xr = W1; let xb = x - caR; if (xb < 0) xb = 0;
           d[i] = s[rb + xr * 4]; d[i + 1] = s[i + 1]; d[i + 2] = s[rb + xb * 4 + 2];
@@ -3014,7 +3066,7 @@ function drawUI() {
   else if (screen === 'menu') ui.menu(clock, actions);
   else if (screen === 'settings') ui.settings(data.settings, settingsChanged, actions);
   else if (screen === 'custom') {
-    ui.customise(data.look, () => store(data), { back: actions.back, resume: data.run && data.run.wins > 0, begin: startDuel, fresh: () => { data.run = null; startDuel(); }, random: () => { Object.assign(data.look, randomLook(Math.random)); store(data); } });
+    ui.customise(data.look, () => { applyStyle(data.look); store(data); }, { back: actions.back, resume: data.run && data.run.wins > 0, begin: startDuel, fresh: () => { data.run = null; startDuel(); }, random: () => { Object.assign(data.look, randomLook(Math.random)); store(data); } });
     if (data.run?.carry) injuries(data.run.carry.regions).slice(0, 5).forEach((s, i) => ui.label(s, 10, 10 + i * 12, 1.4, '#ff8088', 'left'));
   } else if (screen === 'duel' && TUT) {
     drawControls(); Sk.drawScreen(); TUT.draw(uiDt);
@@ -3117,7 +3169,7 @@ function present() {
     const cover = Math.max(W0 / W, H0 / H); vx.drawImage(world, (W0 - W * cover) / 2, H0 - H * cover, W * cover, H * cover);
     const u = Math.min(W0 / 640, H0 / 360), free = (W0 - 640 * u) / 2 + 246 * u;
     const z = Math.min(free / 105, H0 * 0.65 / 85), pc = pv.getContext('2d');
-    pc.clearRect(0, 0, W, H); shadows.draw(pc, [preview], 0.25); drawFighter(pc, preview, data.look, env.wind);
+    pc.setTransform(RS, 0, 0, RS, 0, 0); pc.clearRect(0, 0, W, H); shadows.draw(pc, [preview], 0.25); drawFighter(pc, preview, data.look, env.wind);
     vx.drawImage(pv, free / 2 - 112 * z, H0 * 0.8 - GROUND * z, W * z, H * z);
   }
   else if (match && ['duel', 'pause', 'victory', 'defeat'].includes(screen)) {
@@ -3127,7 +3179,7 @@ function present() {
     sw = Math.max(sw, Math.min(W, gap + 140)); sh = Math.min(H, sw * H0 / W0);
     const sx = clamp(focus - sw / 2, 0, W - sw), sy = clamp(GROUND - sh * 0.74, 0, H - sh), ph = Math.min(H0, sh * W0 / sw), oy = (H0 - ph) * 0.35;
     Sk.view = { sx, sy, kx: W0 / sw, ky: ph / sh, ox: 0, oy, sw, sh };
-    vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); vx.drawImage(world, sx, sy, sw, sh, 0, oy, W0, ph);
+    vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); vx.drawImage(world, sx * RS, sy * RS, sw * RS, sh * RS, 0, oy, W0, ph);
   } else { vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); Sk.view = { sx: 0, sy: 0, kx: k, ky: k, ox: (W0 - dw) / 2, oy: (H0 - dh) / 2, sw: W, sh: H }; vx.drawImage(world, (W0 - dw) / 2 | 0, (H0 - dh) / 2 | 0, dw, dh); }
   drawUI();
 }
