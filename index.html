@@ -2250,18 +2250,23 @@ class UI {
     this.button('Settings', 240, 210, 160, 34, go.settings);
     this.button('Quit', 240, 252, 160, 34, go.quit);
     if (onlineCount !== null) {
-      const s = onlineCount + ' ONLINE', size = 1.5;
-      // The pixel font rounds its pixel size per screen, so measure with the
-      // rounded size. This keeps the text inside the pill on every screen.
-      const pxU = Math.max(1, Math.round(size * this.u)) / this.u;
-      const tw = textWidth(s, pxU), th = 5 * pxU, dot = Math.round(pxU * 2);
-      const w = Math.ceil(tw + dot + 22), h = Math.ceil(th + 10);
-      const x = 632 - w, y = 350 - h;
-      this.box(x + 2, y + 2, w, h, 'rgba(0,0,0,.45)');
-      this.box(x, y, w, h, '#1c1826');
-      this.box(x, y, w, 2, '#4a4358'); this.box(x, y + h - 2, w, 2, INK);
-      this.box(x + 8, y + (h - dot) / 2, dot, dot, '#8fe08f');
-      this.label(s, x + 14 + dot, y + (h - th) / 2, size, '#8fe08f', 'left');
+      const s = onlineCount + ' ONLINE';
+      // Draw the pill in device pixels. The logical box()/label() paths round
+      // differently (floor vs round, ceil sizes), which put the dot and the
+      // text on different centers. One pixel unit here keeps them aligned
+      // and keeps the text inside the pill on every screen size.
+      const c = this.c, P = Math.max(1, Math.round(1.5 * this.u));
+      const tw = textWidth(s, P), th = 5 * P, dotS = 2 * P, gap = 2 * P, pad = 3 * P;
+      const w = pad + dotS + gap + tw + pad, h = 10 * P;
+      const x = Math.round(this.X(632) - w), y = Math.round(this.Y(350) - h);
+      const edge = Math.max(1, Math.round(2 * this.u)), sh = Math.max(2, Math.round(2 * this.u));
+      c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(x + sh, y + sh, w, h);
+      c.fillStyle = '#1c1826'; c.fillRect(x, y, w, h);
+      c.fillStyle = '#4a4358'; c.fillRect(x, y, w, edge);
+      c.fillStyle = INK; c.fillRect(x, y + h - edge, w, edge);
+      const ty = y + Math.round((h - th) / 2);
+      c.fillStyle = '#8fe08f'; c.fillRect(x + pad, ty + Math.round((th - dotS) / 2), dotS, dotS);
+      text(c, s, x + pad + dotS + gap, ty, P, '#8fe08f', 'left');
     }
   }
   slider(name, key, s, min, max, x, y, change) {
