@@ -1,13 +1,15 @@
 # Battle music credits
 
-30 free tracks. Each track is cut to 48 seconds. Each track loops in game.
+27 free tracks. Each track is cut to 48 seconds. Each track loops in game.
 Battle music volume is quiet: music setting x 0.2. Menu music stays music x 0.5.
 
 License key:
 - CC0: free use. No credit needed.
 - CC BY: free use. Credit must stay in this file.
 
-## Tracks in game order (b0 to b29)
+## Tracks in game order (b0 to b26)
+
+Removed on request (retro sound): 8bit Action Boss Battle, 8bit Action Boss Battle Climax, Chiptune Battle Music.
 
 | # | Title | Artist | License | Source |
 |---|---|---|---|---|
@@ -37,10 +39,7 @@ License key:
 | 23 | Urban Battle | MintoDog | CC0 | opengameart.org/content/urban-battle |
 | 24 | Space Battle | MintoDog | CC0 | opengameart.org/content/space-battle |
 | 25 | Trance Battle | MintoDog | CC0 | opengameart.org/content/trance-battle |
-| 26 | 8bit Action Boss Battle | MintoDog | CC0 | opengameart.org/content/8bit-action-boss-battle |
-| 27 | 8bit Action Boss Battle Climax | MintoDog | CC0 | opengameart.org/content/8bit-action-boss-battle |
-| 28 | Chiptune Battle Music (loop) | pmiller | CC0 | opengameart.org/content/chiptune-battle-music |
-| 29 | RPG Battle Theme II (Fighting is not an option) | CleytonKauffman | CC0 | opengameart.org/content/rpg-battle-theme-ii |
+| 26 | RPG Battle Theme II (Fighting is not an option) | CleytonKauffman | CC0 | opengameart.org/content/rpg-battle-theme-ii |
 
 ## Attribution lines (CC BY tracks)
 
