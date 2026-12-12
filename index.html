@@ -3014,7 +3014,6 @@ function drawUI() {
     const s = data.stats, h = s.history, total = s.victories + s.defeats;
     const rate = total ? Math.round(s.victories * 100 / total) : 0;
     ui.shade(0.75);
-    ui.box(94, 16, 456, 240, 'rgba(0,0,0,.5)'); ui.box(90, 12, 456, 240, PAPER); ui.box(93, 15, 450, 234, INK); ui.box(96, 18, 444, 228, 'rgba(36,30,50,.96)');
     ui.label('FALLEN', 320, 28, 6, RED); ui.label(h[0]?.how || '', 320, 68, 1.7, '#b9b2c2');
     ui.box(150, 90, 340, 2, RED);
     [[s.victories, 'VICTORIES', '#9fd0a0'], [s.defeats, 'DEFEATS', '#ff8088'], [s.best, 'BEST STREAK', '#ffd27a']].forEach(([v, l, c], i) => {
