@@ -3011,10 +3011,25 @@ function drawUI() {
     ui.button('Next Duel', 220, 248, 200, 36, startDuel, true);
     ui.button('Rest Here', 250, 292, 140, 28, () => { match = null; go('menu'); });
   } else if (screen === 'defeat') {
-    const h = data.stats.history;
-    ui.shade(0.75); ui.label('FALLEN', 320, 34, 6, '#c3202c'); ui.label(h[0]?.how || '', 320, 76, 1.8);
-    ui.label(`VICTORIES ${data.stats.victories}   DEFEATS ${data.stats.defeats}   BEST STREAK ${data.stats.best}`, 320, 100, 1.6);
-    h.slice(0, 7).forEach((e, i) => ui.label(`${e.won ? 'WON' : 'LOST'}  ${e.foe}  -  ${e.place}`, 320, 126 + i * 15, 1.3, e.won ? '#b9b2c2' : '#ff8088'));
+    const s = data.stats, h = s.history, total = s.victories + s.defeats;
+    const rate = total ? Math.round(s.victories * 100 / total) : 0;
+    ui.shade(0.75);
+    ui.box(94, 16, 456, 240, 'rgba(0,0,0,.5)'); ui.box(90, 12, 456, 240, PAPER); ui.box(93, 15, 450, 234, INK); ui.box(96, 18, 444, 228, 'rgba(36,30,50,.96)');
+    ui.label('FALLEN', 320, 28, 6, RED); ui.label(h[0]?.how || '', 320, 68, 1.7, '#b9b2c2');
+    ui.box(150, 90, 340, 2, RED);
+    [[s.victories, 'VICTORIES', '#9fd0a0'], [s.defeats, 'DEFEATS', '#ff8088'], [s.best, 'BEST STREAK', '#ffd27a']].forEach(([v, l, c], i) => {
+      ui.label(String(v), 172 + i * 148, 100, 3, c); ui.label(l, 172 + i * 148, 122, 1.1, DIM);
+    });
+    ui.box(246, 102, 2, 26, '#4a4358'); ui.box(394, 102, 2, 26, '#4a4358');
+    ui.label(`WIN RATE ${rate}%`, 320, 142, 1.2, DIM);
+    ui.box(170, 158, 300, 8, '#1c1826'); if (rate) ui.box(170, 158, Math.max(8, Math.round(300 * rate / 100)), 8, '#8fe08f');
+    ui.label('RECENT DUELS', 320, 176, 1.2, DIM);
+    if (h.length) h.slice(0, 4).forEach((e, i) => {
+      const y = 192 + i * 13;
+      ui.label(e.won ? 'WON' : 'LOST', 122, y, 1.2, e.won ? '#8fe08f' : '#ff8088', 'left');
+      ui.label(e.foe, 182, y, 1.2, PAPER, 'left');
+      ui.label(e.place, 518, y, 1.2, DIM, 'right');
+    }); else ui.label('NO DUELS YET', 320, 206, 1.3, DIM);
     ui.button('New Run', 220, 262, 200, 36, startDuel, true);
     ui.button('Main Menu', 250, 308, 140, 28, () => { match = null; go('menu'); });
   } else if (screen === 'quit') { ui.shade(1); ui.label('THE ROAD WAITS', 320, 130, 4); ui.label('PROGRESS SAVED. YOU MAY CLOSE THIS PAGE.', 320, 180, 1.6, '#8d7f8f'); ui.button('Return', 260, 220, 120, 32, actions.back); }
