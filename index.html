@@ -275,7 +275,7 @@ class Fighter {
     this.regions = Object.fromEntries(REGIONS.map(r => [r, 0]));   // 0 ok, 1 wounded, 2 disabled, 3 severed
     this.wounds = []; this.blood = 100; this.balance = 100; this.cuts = {};
     this.mode = 'stand'; this.modeT = 0; this.parryT = 0; this.parryCd = 0; this.dashT = 0; this.dashCd = 0;
-    this.recoilT = 0; this.hitCd = 0; this.clashCd = 0; this.inside = false; this.phase = 0; this.hipH = 23;
+    this.recoilT = 0; this.hitCd = 0; this.clashCd = 0; this.stagT = 0; this.stagIx = 0; this.stagIy = 0; this.inside = false; this.phase = 0; this.hipH = 23;
     this.holder = 'F'; this.blend = 1; this.crouch = 0; this.headPitch = 0; this.headLean = 0.1; this.headLeanV = 0; this.lookA = 0; this.headAng = 0; this.headAngV = 0; this.wasCrouch = false; this.pickupT = 0; this.pickupPt = null; this.pickD = null; this.pickSide = null; this.stain = 0; this.cause = '';
     if (carry) {
       Object.assign(this.regions, carry.regions);
@@ -310,7 +310,7 @@ class Fighter {
     const n = this.legs(); if (n === 0) return 11; if (n === 1) return 27;
     return MOVE.speed * (this.regions.legR === 1 ? 0.75 : 1) * (this.regions.legL === 1 ? 0.75 : 1) * (this.regions.torso === 1 ? 0.92 : 1);
   }
-  canFight() { return this.alive && this.mode !== 'down' && this.holder !== null; }
+  canFight() { return this.alive && this.mode !== 'down' && this.mode !== 'stagger' && this.holder !== null; }
 
   update(foe, events, parryAim) {
     const c = this.ctl;
@@ -325,7 +325,7 @@ class Fighter {
       if (this.blood <= 0) this.die('blood loss', events);
     }
     { // visual state derived from controls: crouch (stick down), head pitch tracking threat
-      const crouchT = (this.mode === 'down' || this.mode === 'dead') ? 1 : (c.my > 0.3 ? clamp(c.my, 0, 1) : 0) + (this.legs() < 2 ? 0.35 : 0) + (this.dashT > 0 ? 0.22 : 0) + this.pickK() * 0.75;
+      const crouchT = (this.mode === 'down' || this.mode === 'dead') ? 1 : (this.mode === 'stagger' ? 0.55 : (c.my > 0.3 ? clamp(c.my, 0, 1) : 0) + (this.legs() < 2 ? 0.35 : 0) + (this.dashT > 0 ? 0.22 : 0) + this.pickK() * 0.75);
       this.crouch += (clamp(crouchT, 0, 1) - this.crouch) * (this.mode === 'down' || this.mode === 'dead' ? 1 : 0.12);
       const isCrouch = c.my > 0.3; if (isCrouch !== this.wasCrouch) { this.wasCrouch = isCrouch; events.push({ type: 'crouch', down: isCrouch, x: this.x, y: GROUND, who: this }); }
       let hp = clamp(-Math.sin(this.sword.ang) * 0.28 - this.crouch * 0.32 + (this.recoilT > 0 ? 0.35 : 0) + (this.mode === 'down' || this.mode === 'dead' ? 0.5 : 0), -0.55, 0.65);
@@ -334,6 +334,13 @@ class Fighter {
       if (this.pickupT > 0) hp += this.pickK() * 0.5; // look down at the sword, head rises as it lifts                                          // crouched: look up at the opponent
       if (this.mode !== 'stand' || this.recoilT > 0) hp = 0; // no head lock while down, getting up, or recoiling from a clash
       this.headPitch += (hp - this.headPitch) * 0.1;
+    }
+    if (this.mode === 'stagger') {
+      this.modeT += DT; this.stagT -= DT; this.lookA = (this.lookA || 0) * 0.8; // no head lock while reeling
+      this.vx *= 0.86; this.x = clamp(this.x + this.vx * DT, 20, W - 20); // knockback slide, friction only
+      this.animate(0, events);
+      if (this.stagT <= 0 && this.alive) { const ix = this.stagIx, iy = this.stagIy; this.mode = 'stand'; this.knockdown(ix, iy, events); }
+      return;
     }
     if (this.mode === 'down' || this.mode === 'dead') {
       this.modeT += DT; this.vx = 0; this.lookA = (this.lookA || 0) * 0.8; // head lock off while knocked down
@@ -344,7 +351,7 @@ class Fighter {
     }
     this.balance = Math.min(100, this.balance + 28 * DT);
     if (this.mode === 'rise') { this.modeT += DT; if (this.modeT > 0.7) { this.mode = 'stand'; events.push({ type: 'riseEnd', x: this.x, y: GROUND, who: this }); } }
-    const up = this.mode === 'stand';
+    const up = this.mode === 'stand' && this.mode !== 'stagger';
 
     // locomotion
     const gapX = bodyX(foe) - bodyX(this), want = Math.abs(gapX) > 3 ? Math.sign(gapX) : this.face;
@@ -361,7 +368,7 @@ class Fighter {
       events.push({ type: 'dash', x: this.x, y: GROUND, dir: flick, who: this });
     }
     const top = this.maxSpeed() * (up ? 1 : 0.3);
-    const goal = c.mx * top * (c.mx * this.face < 0 ? MOVE.back : 1) * (c.my > 0.5 ? 0.55 : 1);
+    const goal = (this.mode === 'stagger' ? 0 : c.mx * top * (c.mx * this.face < 0 ? MOVE.back : 1) * (c.my > 0.5 ? 0.55 : 1));
     if (this.dashT <= 0) {
       const a = (Math.abs(goal) > Math.abs(this.vx) ? MOVE.accel : MOVE.decel) * DT;
       this.vx += clamp(goal - this.vx, -a, a);
@@ -389,12 +396,12 @@ class Fighter {
     const pk = this.pickK();
     // ---- gait state machine: idle / walk / run / back / dash (crouch + limp modify) ----
     const av = Math.abs(this.vx), mv = this.vx * f, dirW = Math.sign(this.vx) || f, crouchK = this.crouch || 0;
-    const gait = this.dashT > 0 ? 'dash' : av < 4 ? 'idle' : mv < 0 ? 'back' : av > MOVE.speed * 0.78 ? 'run' : 'walk';
+    const gait = this.mode === 'stagger' ? 'idle' : this.dashT > 0 ? 'dash' : av < 4 ? 'idle' : mv < 0 ? 'back' : av > MOVE.speed * 0.78 ? 'run' : 'walk';
     this.gait = gait;
     const GP = { idle: [8, 0, 0], walk: [9, 4.5, 1.1], run: [13, 8.5, 2.2], back: [6.5, 2.8, 0.6], dash: [14, 0.8, 0] }[gait];
     const limp = legs === 1;
     const S = GP[0] * (limp ? 0.6 : 1) * (1 - crouchK * 0.2), LIFT = GP[1] * (limp ? 0.6 : 1) * (1 - crouchK * 0.45), BOB = GP[2];
-    const hipGoal = legs === 2 ? (23 - pk * 11 - (c.my > 0.35 ? 9 * c.my : c.my < -0.35 ? c.my * 2 : 0) - crouchK * 2 - (this.dashT > 0 ? 3 : 0) - (gait === 'run' ? 3 : 0)) * HS : legs === 1 ? 14 * HS : 8;
+    const hipGoal = legs === 2 ? (23 - pk * 11 - (c.my > 0.35 ? 9 * c.my : c.my < -0.35 ? c.my * 2 : 0) - crouchK * 2 - (this.dashT > 0 ? 3 : 0) - (gait === 'run' ? 3 : 0) - (this.mode === 'stagger' ? 7 : 0)) * HS : legs === 1 ? 14 * HS : 8;
     this.hipH += (hipGoal - this.hipH) * (snap ? 1 : 0.07);
     const sp = clamp(av / MOVE.speed, 0, 1), k = clamp(av / 14, 0, 1);
     const prevStep = Math.sin(this.phase) > 0;
@@ -405,7 +412,8 @@ class Fighter {
     const put = (n, p, a) => { const j = J[n]; if (this.lost.has(n)) return; j.px = j.x; j.py = j.y; j.x += (p[0] - j.x) * a; j.y += (p[1] - j.y) * a; };
     put('hip', hip, soft);
     const h = J.hip;
-    const lean = clamp(0.1 + this.vx * f * 0.0022 + this.sword.av * f * 0.009 - (this.recoilT > 0 ? 0.3 : 0) + (c.my > 0.35 ? 0.18 : 0) + (this.crouch || 0) * 0.22 + pk * 0.55 * f, -0.35, 0.75);
+    const stagK = this.mode === 'stagger' ? clamp(this.modeT / 0.22, 0, 1) : 0;
+    const lean = clamp(0.1 + this.vx * f * 0.0022 + this.sword.av * f * 0.009 - (this.recoilT > 0 ? 0.3 : 0) + (c.my > 0.35 ? 0.18 : 0) + (this.crouch || 0) * 0.22 + pk * 0.55 * f - stagK * 0.85, -1.2, 0.75);
     put('neck', [h.x + Math.sin(lean) * 15 * HS * f, h.y - Math.cos(lean) * 15 * HS], soft);
     const n = J.neck;
     if (snap) { this.headLean = lean * 0.6; this.headLeanV = 0; }
@@ -500,6 +508,14 @@ class Fighter {
     }
   }
   initHead() { const J = this.joints; this.headAng = Math.atan2(J.head.y - J.neck.y, J.head.x - J.neck.x); this.headAngV = 0; }
+  stagger(ix, iy, events) {
+    if (!this.alive || this.mode === 'down' || this.mode === 'stagger') return;
+    this.mode = 'stagger'; this.modeT = 0; this.stagT = 0.38; this.balance = 0;
+    this.stagIx = ix; this.stagIy = iy; this.parryT = 0; this.dashT = 0; this.lookA = 0;
+    this.vx = clamp((ix || 0) * 1.6, -300, 300); // knockback: body slides back, feet still planted
+    if (this.holder) this.sword.av *= 0.3; // arms go loose: blade stops driving
+    events.push({ type: 'stagger', x: this.x, y: GROUND, who: this, dir: Math.sign(this.vx) || -this.face });
+  }
   knockdown(ix, iy, events) {
     if (!this.alive || this.mode === 'down') return;
     this.initHead(); this.mode = 'down'; this.modeT = 0; this.lookA = 0; this.balance = 60; this.parryT = 0; this.dashT = 0;
@@ -674,7 +690,7 @@ function clash(A, pa, B, pb, k0, c, world) {
       const loser = crossed.length === 1 ? crossed[0] : (dmg.get(A) === dmg.get(B) ? (A.balance <= B.balance ? A : B) : (dmg.get(A) > dmg.get(B) ? A : B));
       const winner = loser === A ? B : A;
       if (winner.balance <= 0) winner.balance = 1;
-      loser.knockdown(-Math.sign(winner.x - loser.x) * 90, -30, world.events);
+      loser.stagger(-Math.sign(winner.x - loser.x) * 140, -30, world.events);
     } }
   world.events.push({ type: 'clash', x: px, y: py, speed, parried, vx: rx, vy: ry });
 }
@@ -719,7 +735,7 @@ function resolve(world, prev) {
       vic.injure(h.region, h.speed, h, world); // after the win the corpse can still be damaged: wounds apply, severing does not
       if (!wasAlive) for (const nm of vic.activeJoints()) { const j = vic.joints[nm]; j.px -= h.vx * DT * 0.04; j.py -= h.vy * DT * 0.04; }
       if (wasAlive) {
-        if (vic.balance <= 0) vic.knockdown(h.vx * 0.3, h.vy * 0.2, world.events);
+        if (vic.balance <= 0) vic.stagger(clamp(h.vx * 0.5, -220, 220) || Math.sign(vic.x - att.x || 1) * 120, h.vy * 0.2, world.events);
         if (!vic.alive) { vic.deadAt = world.tick; for (const nm of vic.activeJoints()) { const j = vic.joints[nm]; j.px -= h.vx * DT * 0.12; j.py -= h.vy * DT * 0.08; } vic.dropSword(world, h.vx * 0.15, h.vy * 0.15); }
       }
       att.stain = Math.min(1, att.stain + 0.35);
