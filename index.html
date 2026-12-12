@@ -2591,14 +2591,16 @@ const Sk = {
   },
   think(pc, ai, E, P) {
     const [a, b] = this.s; for (const st of this.s) { st.cd -= DT; st.chgCd -= DT; }
-    if (this.cut) { a.chg = b.chg = 0; b.ai = b.aim = null; a.sel = null; a.hold = 0; return; }
+    if (this.cut) { a.chg = b.chg = 0; b.ai = b.aim = null; a.sel = null; a.hold = 0; a.dwell = 0; return; }
     // player: pushing the right stick to its rim and dwelling reveals the ring; aiming at a slot fills its timer
     const m = hyp(pc.sx, pc.sy), ang = Math.atan2(pc.sy, pc.sx);
     if (a.ang === undefined) a.ang = ang;
     else if (Math.abs(wrap(ang - a.ang)) > SK.steady) { a.ang = ang; a.dwell = Math.max(0, a.dwell - DT * 1.5); } // sweeping decays the timer instead of wiping it
-    a.dwell = m >= SK.edge && pc.far ? a.dwell + DT : Math.max(0, a.dwell - DT * 2); if (m < 0.6) a.armed = true;
+    if (m < 0.6) a.armed = true;
+    // ring closes as soon as the thumb comes back in, and stays closed after a cast until the stick is released
+    a.dwell = !pc.far || a.armed === false ? 0 : m >= SK.edge ? Math.min(SK.dwell, a.dwell + DT) : Math.max(0, a.dwell - DT * 2);
     let sel = null;
-    if (m >= SK.edge * 0.95 && (a.dwell >= SK.dwell || a.chg > 0)) { let best = SK.aim; for (const id of this.avail(0)) { const d = Math.abs(wrap(ang - this.ui.rot - this.slotAng(id))); if (d < best) { best = d; sel = id; } } if (sel && a.sel && sel !== a.sel && this.avail(0).includes(a.sel)) { const cd = Math.abs(wrap(ang - this.ui.rot - this.slotAng(a.sel))); if (cd < best + 0.2 && cd < SK.aim + 0.15) sel = a.sel; } }
+    if (pc.far && a.armed !== false && m >= SK.edge * 0.95 && (a.dwell >= SK.dwell || a.chg > 0)) { let best = SK.aim; for (const id of this.avail(0)) { const d = Math.abs(wrap(ang - this.ui.rot - this.slotAng(id))); if (d < best) { best = d; sel = id; } } if (sel && a.sel && sel !== a.sel && this.avail(0).includes(a.sel)) { const cd = Math.abs(wrap(ang - this.ui.rot - this.slotAng(a.sel))); if (cd < best + 0.2 && cd < SK.aim + 0.15) sel = a.sel; } }
     if (sel !== a.sel) { if (sel) audio.play('slotTick', W / 2, 0.5); a.hold = 0; }
     a.sel = sel;
     if (sel === 'chg') { if (a.armed) a.chg = Math.min(SK.chgMax, a.chg + DT); }
