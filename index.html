@@ -2250,12 +2250,18 @@ class UI {
     this.button('Settings', 240, 210, 160, 34, go.settings);
     this.button('Quit', 240, 252, 160, 34, go.quit);
     if (onlineCount !== null) {
-      const s = onlineCount + ' ONLINE', size = 1.5, w = textWidth(s, size) + 18, x = 632 - w, y = 328;
-      this.box(x + 2, y + 2, w, 20, 'rgba(0,0,0,.45)');
-      this.box(x, y, w, 20, '#1c1826');
-      this.box(x, y, w, 2, '#4a4358'); this.box(x, y + 18, w, 2, INK);
-      this.box(x + 8, y + 8, 4, 4, '#8fe08f');
-      this.label(s, x + w - 8, y + 4, size, '#8fe08f', 'right');
+      const s = onlineCount + ' ONLINE', size = 1.5;
+      // The pixel font rounds its pixel size per screen, so measure with the
+      // rounded size. This keeps the text inside the pill on every screen.
+      const pxU = Math.max(1, Math.round(size * this.u)) / this.u;
+      const tw = textWidth(s, pxU), th = 5 * pxU, dot = Math.round(pxU * 2);
+      const w = Math.ceil(tw + dot + 22), h = Math.ceil(th + 10);
+      const x = 632 - w, y = 350 - h;
+      this.box(x + 2, y + 2, w, h, 'rgba(0,0,0,.45)');
+      this.box(x, y, w, h, '#1c1826');
+      this.box(x, y, w, 2, '#4a4358'); this.box(x, y + h - 2, w, 2, INK);
+      this.box(x + 8, y + (h - dot) / 2, dot, dot, '#8fe08f');
+      this.label(s, x + 14 + dot, y + (h - th) / 2, size, '#8fe08f', 'left');
     }
   }
   slider(name, key, s, min, max, x, y, change) {
