@@ -2249,6 +2249,7 @@ class UI {
     this.button('Play', 240, 168, 160, 34, go.play, true);
     this.button('Settings', 240, 210, 160, 34, go.settings);
     this.button('Quit', 240, 252, 160, 34, go.quit);
+    if (onlineCount !== null) this.label('\u25CF ' + onlineCount + ' ONLINE', 320, 296, 1.5, '#8fe08f');
   }
   slider(name, key, s, min, max, x, y, change) {
     this.label(name, x, y + 7, 1.5, PAPER, 'left');
@@ -2330,6 +2331,17 @@ const bgmBattle = new globalThis.Audio((globalThis.MUSIC && MUSIC.battle1) || 'm
 const bgmBattle2 = new globalThis.Audio((globalThis.MUSIC && MUSIC.battle2) || 'music/battle2.ogg'); bgmBattle2.loop = true;
 globalThis.MUSIC = null; // elements hold their sources; free the base64 strings
 let bgmAlt = false;
+// Live player counter. One random id per visit. Heartbeat every 20s to the
+// Vercel function in api/presence.js, which counts ids seen in the last 45s.
+// If the call fails, nothing is drawn. No fake number is ever shown.
+let onlineCount = null;
+const presenceId = (() => { try { let v = sessionStorage.getItem('shenkai.presence'); if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('shenkai.presence', v); } return v; } catch (e) { return Math.random().toString(36).slice(2) + Date.now().toString(36); } })();
+function presencePing() {
+  try {
+    fetch('/api/presence?id=' + encodeURIComponent(presenceId), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && typeof d.online === 'number') onlineCount = d.online; }).catch(() => {});
+  } catch (e) {}
+}
+presencePing(); setInterval(presencePing, 20000);
 function bgmSync() { const want = (screen === 'duel' || screen === 'victory' || screen === 'defeat') ? (bgmAlt ? bgmBattle2 : bgmBattle) : (screen === 'menu' || screen === 'custom' || screen === 'settings' || screen === 'boot') ? bgmMenu : null;
   for (const tr of [bgmMenu, bgmBattle, bgmBattle2]) { if (tr === want) { tr.volume = data.settings.music * 0.5; if (tr.paused) tr.play().catch(() => {}); } else if (!tr.paused) tr.pause(); } }
 input.filter = (p, role) => TUT ? TUT.role(p, role) : role;
