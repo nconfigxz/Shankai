@@ -2249,7 +2249,7 @@ class UI {
     this.button('Play', 240, 168, 160, 34, go.play, true);
     this.button('Settings', 240, 210, 160, 34, go.settings);
     this.button('Quit', 240, 252, 160, 34, go.quit);
-    if (onlineCount !== null) this.label('\u25CF ' + onlineCount + ' ONLINE', 320, 296, 1.5, '#8fe08f');
+    if (onlineCount !== null) this.label(onlineCount + ' ONLINE', 320, 296, 1.5, '#8fe08f');
   }
   slider(name, key, s, min, max, x, y, change) {
     this.label(name, x, y + 7, 1.5, PAPER, 'left');
