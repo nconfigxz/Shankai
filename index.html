@@ -835,15 +835,107 @@ class AI {
   constructor(persona, skill, rand, prior) {
     this.name = persona; this.p = PERSONAS[persona]; this.skill = skill; this.rand = rand;
     this.mem = new Memory(prior); this.buf = []; this.t = 0; this.plan = null; this.wait = 0.5 + rand() * 0.5;
-    this.mx = 0; this.sx = 0; this.sy = 0; this.react = 0; this.seenSwing = false; this.parryHold = 0; this.evade = 0; this.drift = 0; this.driftT = 0;
+    this.mx = 0; this.sx = 0; this.sy = 0; this.react = 0; this.seenSwing = false; this.parryHold = 0; this.evade = 0; this.drift = 0; this.driftT = 0; this.cg = null; this.dly = 0;
+  }
+  // ── Answer to the Charged Slash (Sk.slashNow): a horizontal cut half-way between neck and hip, blocked when the blade crosses it
+  // in front of the body. Uses only what is visible (the delayed charge pose and its height), tests candidate guards against the
+  // real blade geometry, then picks between guarding, interrupting, backing out of reach and a backup parry.
+  bladeFor(self, a, m) {                       // where the blade settles for a held stick (mirrors driveSword + the arm target)
+    const n = self.joints.neck, c = Math.cos(a), s = Math.sin(a), ext = lerp(8, 18, clamp((m - 0.22) / 0.78, 0, 1));
+    let hx = n.x + c * 4 + c * (ext - 6), hy = n.y + s * 4 + 4 + s * (ext - 6);
+    const d = hyp(hx - n.x, hy - n.y); if (d > 19.5) { hx = n.x + (hx - n.x) * 19.5 / d; hy = n.y + (hy - n.y) * 19.5 / d; }
+    return { hx, hy, tx: hx + c * (GUARD_OFF + BLADE), ty: hy + s * (GUARD_OFF + BLADE) };
+  }
+  cutCover(self, o, dir, bl, wide) {           // share of plausible cut heights that this blade would stop (0..1, tiny bonus for margin)
+    const mid = (self.joints.neck.x + self.joints.hip.x) / 2, x0 = o.x - dir * 4, x1 = x0 - dir * (Math.abs(o.x - self.x) + 12);
+    let hit = 0, lines = 0, n = 0;
+    for (let j = -wide; j <= wide + 1e-6; j += wide / 2) { n++; let ok = false;
+      for (const dy of [-8, -4, 0, 4, 8]) { const yy = o.cy + j + dy, q = segSeg(x0, yy, x1, yy, bl.hx, bl.hy, bl.tx, bl.ty); if (q.d > 1.9) continue; if ((lerp(x0, x1, q.s) - mid) * dir > -1) { ok = true; lines++; } }
+      if (ok) hit++; }
+    return hit / n + 0.02 * lines / (n * 5);
+  }
+  guardSearch(self, o, dir, str, slack, foe) {
+    const fs = foe.sword, R = this.rand, k = this.skill, vmax = 27 * (0.55 + 0.45 * str), amax = 420 * str, tri = vmax * vmax / amax, cur = self.sword.ang, list = [];
+    for (let i = 0; i < 72; i++) for (const m of [0.55, 1]) {
+      const a = i / 72 * 2 * Math.PI - Math.PI, cover = this.cutCover(self, o, dir, this.bladeFor(self, a, m), 5);
+      const bl = this.bladeFor(self, a, m), tc = segSeg(bl.hx, bl.hy, bl.tx, bl.ty, fs.hx, fs.hy, fs.tx, fs.ty).d;   // blades never pass through each other: a clash would spoil the guard
+      const dA = Math.abs(wrap(a - cur)), tG = (dA < tri ? 2 * Math.sqrt(dA / amax) : dA / vmax + vmax / amax) + 0.06;   // torque limited sweep
+      list.push({ a, m, cover, tG, u: cover - (tc < 6 ? 0.5 : 0) - 0.9 * clamp((tG - slack) / 0.25, 0, 1) - 0.03 * tG + (R() - 0.5) * 0.05 * (1.35 - k) });
+    }
+    list.sort((p, q) => q.u - p.u);
+    const pool = list.filter(c => c.u >= list[0].u - (0.03 + 0.07 * (1 - k))); // near-equal guards: vary which one it takes
+    const c = pool[(R() * pool.length) | 0];
+    return { ...c, a: c.a + (R() - 0.5) * (1 - k) * 0.12 };
+  }
+  answerCharge(self, foe, o, dist, dir) {
+    const R = this.rand, P = this.p, k = this.skill;
+    if (!(o.chg > 0)) {                        // he is not (visibly) charging any more
+      const old = this.cg; this.cg = null;
+      if (old && old.peak >= SK.chgMin && old.mode !== 'rush' && self.canFight() && R() < 0.35 + 0.5 * k) this.whiff = Math.max(this.whiff || 0, 0.3 + R() * 0.2);   // the slash is spent: punish
+      return null;
+    }
+    if (!self.alive || self.mode !== 'stand') { this.cg = null; return { mode: 'watch', hold: false }; }
+    let cg = this.cg;
+    if (!cg) cg = this.cg = { t0: this.t, mode: 'watch', peak: 0, next: 0, ang: 0, mag: 1, sa: null, parryAt: -1, kick: 0,
+      lag: (1 - k) * (0.04 + 0.16 * R()) + 0.03 * R() + (R() < (1 - k) * 0.15 ? 0.16 : 0) };   // skilled enemies notice sooner and more reliably
+    const sR = SK.chgMax - SK.chgMin, ch = o.chg + this.dly * DT, tEarly = Math.max(0, SK.chgMin - ch);   // hold time now = seen + reaction delay
+    cg.peak = Math.max(cg.peak, ch);
+    if (this.t - cg.t0 < cg.lag) return { mode: cg.mode, hold: true };
+    const reachAt = c => lerp(SK.chgRange[0], SK.chgRange[1], clamp((c - SK.chgMin) / sR, 0, 1));
+    const str = self.strength(), legs = self.legs(), D = dist, blade = !!self.holder && str > 0.35;
+    const hurt = Object.values(self.regions).some(v => v > 0), threat = D < reachAt(ch + 0.5 + 0.4 * (1 - k)) + 14;
+    const aimFor = (g) => { cg.ang = g.a; cg.mag = g.m; if (cg.sa === null) cg.sa = hyp(this.sx, this.sy) > 0.3 ? Math.atan2(this.sy, this.sx) : self.sword.ang; };
+    let redo = this.t >= cg.next;
+    if (cg.mode === 'rush' && (!this.plan || (tEarly < 0.04 && this.plan.i < 1))) { redo = true; cg.noRush = true; }   // interruption failed or too slow
+    if (redo) {
+      cg.next = this.t + 0.1 + R() * 0.08;
+      if (cg.mode === 'guard' || cg.mode === 'flee') {                         // steady: only change a guard that has stopped working
+        if (cg.mode === 'flee' && blade && !(legs > 0 && D + self.maxSpeed() * MOVE.back * 0.3 > reachAt(Math.max(ch, SK.chgMin) + 0.3) + 14)) cg.noFlee = true;   // the cut will outgrow a retreat: stand and guard
+        else if (cg.sa !== null && this.cutCover(self, o, dir, this.bladeFor(self, cg.ang, cg.mag), 4) >= 0.7) redo = false;
+      }
+    }
+    if (redo) {
+      if (!threat && cg.mode === 'watch') return { mode: 'watch', hold: true };
+      const g = this.guardSearch(self, o, dir, str, tEarly + 0.04, foe);
+      if (cg.mode !== 'guard' && cg.mode !== 'flee' || g.cover > this.cutCover(self, o, dir, this.bladeFor(self, cg.ang, cg.mag), 4) + 0.15) aimFor(g);
+      const reliable = g.cover >= 0.8, inTime = g.tG <= tEarly + 0.06;
+      const gain = self.maxSpeed() * MOVE.back * (tEarly + 0.05) + (self.dashCd <= 0 && legs === 2 ? 40 : 0);
+      const fleeOK = !cg.noFlee && legs > 0 && D + gain > reachAt(Math.max(ch, SK.chgMin)) + 16 && D + gain > 52;
+      const tContact = Math.max(0, D - 44) / (MOVE.speed * 0.9) + 0.26 - 0.06 * k;
+      const rushOK = !cg.noRush && self.canFight() && D < 84 && ch < SK.chgMin && tEarly > tContact + 0.04 && self.maxSpeed() >= 40;
+      let mode;
+      if (!blade) mode = 'flee';                                                // no usable blade: get out of reach
+      else if (rushOK && R() < clamp(0.1 + 0.55 * P.aggr, 0, 0.7) * (0.6 + 0.4 * k) * (hurt ? 0.6 : 1)) mode = 'rush';
+      else if (reliable && inTime) mode = 'guard';
+      else if (fleeOK && R() < 0.65) mode = 'flee';
+      else mode = 'guard';                                                      // best effort: may still be late
+      if (mode !== cg.mode) {
+        if (mode !== 'rush') this.plan = null;
+        if (mode === 'rush') { this.plan = null; this.wait = 0; this.start(R() < 0.6 ? 'thrust' : 'high', null); this.lunge = D > 60; this.skew = (R() - 0.5) * (1 - k) * 1.1; }
+        if (mode === 'flee') cg.kick = this.t + 0.1;
+        cg.mode = mode;
+      }
+      cg.parryAt = -1;                                                          // backup parry (0.32s window) timed to the earliest possible release
+      if (blade && mode === 'guard' && self.parryCd <= tEarly + 0.15 && !(reliable && inTime)) cg.parryAt = this.t + Math.max(0, tEarly - 0.03 + (R() - 0.3) * 0.1 * (1.2 - k));
+    }
+    const out = { mode: cg.mode, hold: cg.mode !== 'rush' };
+    if (cg.parryAt >= 0 && this.t >= cg.parryAt && self.parryCd <= 0 && self.parryT <= 0 && self.holder) { out.parry = true; cg.parryAt = -1; }
+    if (cg.mode === 'rush') return out;
+    if (cg.mode === 'guard') out.mx = D < 44 ? -dir : 0;     // keep a gap: a blade pushed into his body only clashes
+    else { out.mx = -dir; out.instant = this.t < cg.kick; }
+    if (blade && cg.sa !== null) {                                              // thumb slews to the chosen angle, then holds it steady
+      cg.sa += clamp(wrap(cg.ang - cg.sa), -0.13, 0.13);
+      out.stick = true; out.gx = Math.cos(cg.sa) * cg.mag; out.gy = Math.sin(cg.sa) * cg.mag;
+    }
+    return out;
   }
   start(kind, then) { this.plan = { kind, keys: CUTS[kind], i: 0, t: 0, fx: this.sx, fy: this.sy, then }; }
   control(self, foe) {
     const R = this.rand, P = this.p, k = this.skill;
     this.t += DT;
     // perception is delayed: the AI sees what was, never what the player's stick is doing
-    this.buf.push({ x: foe.x, av: foe.sword.av, ang: foe.sword.ang, parry: foe.parryT > 0, dash: foe.dashT > 0, down: foe.mode === 'down' || foe.mode === 'rise', recoil: foe.recoilT > 0, tx: foe.sword.tx });
-    const delay = Math.round((0.25 - 0.13 * k) / DT);
+    this.buf.push({ x: foe.x, av: foe.sword.av, ang: foe.sword.ang, parry: foe.parryT > 0, dash: foe.dashT > 0, down: foe.mode === 'down' || foe.mode === 'rise', recoil: foe.recoilT > 0, tx: foe.sword.tx , chg: (Sk.s[0] || {}).chg || 0, cy: (foe.joints.neck.y + foe.joints.hip.y) / 2 });
+    const delay = Math.round((0.25 - 0.13 * k) / DT); this.dly = delay;
     while (this.buf.length > delay + 1) this.buf.shift();
     const o = this.buf[0];
     this.mem.observe(o, this.t);
@@ -856,41 +948,52 @@ class AI {
     if (this.late > 0) { this.late -= DT; }
     let parry = false;
     if (swinging && !this.seenSwing) {
-      const notice = clamp(0.25 + 0.5 * k * (0.5 + P.def) - P.aggr * 0.1, 0.1, 0.9);
+      const notice = clamp(0.62 + 0.3 * k * (0.5 + P.def), 0.62, 0.95);
       if (R() < notice) {
         if (self.parryCd <= 0 && R() < 0.5 + 0.35 * k) { this.late = 0.001 + R() * (1 - k) * 0.22; this.plan = null; this.wait = Math.max(this.wait, 0.2); }
         else if (!selfSlow && dist < 70) { this.evade = 0.22; this.plan = null; }
       }
     }
+    if (this.seenSwing && !swinging) this.whiff = 0.4;       // the player's cut just ended: punish it
+    this.whiff = Math.max(0, (this.whiff || 0) - DT);
     this.seenSwing = swinging;
+    const me = Sk.s[0] || {}, charging = o.chg > 0, casting = !!me.sel && !(me.chg > 0), zonedNow = Sk.s.length > 0 && Sk.zoned(1);
     if (this.late !== undefined && this.late <= 0) { parry = true; this.late = undefined; }
+    const cr = this.answerCharge(self, foe, o, dist, dir);
+    if (cr && cr.parry) parry = true;
 
     // footwork
     if (this.driftT <= 0) { this.driftT = 0.35 + R() * 0.7; this.drift = (R() - 0.5) * (12 + 22 * P.unpredict) * (1.9 - 1.4 * k); }
     let pref = 58 + P.patience * 10 + (hurt ? P.def * 8 : 0) - (foeSlow ? -4 : 0) + this.drift;
     if (selfSlow) pref = 40;
+    if (zonedNow) pref = 84;                                   // back off while slowed
+    else if (this.whiff > 0 || casting || (cr && cr.mode === 'rush') || !foe.holder) pref = 40;   // close in on openings
     let mx = clamp((dist - pref) / 14, -1, 1) * dir, my = 0, instant = false;
     if (dist < 34 && !this.plan) mx = -dir;
     if (this.evade > 0) { mx = -dir; instant = this.evade > 0.14; if (this.evade > 0.2) { mx = 0; } }
+    else if (cr && cr.mx !== undefined && !this.plan) { mx = cr.mx; instant = !!cr.instant; }
 
     // attack selection
     const opening = o.down || o.recoil || (this.mem.swinging === false && this.t - this.mem.last < 0.45 && this.t - this.mem.last > 0.12);
-    if (!this.plan && this.wait <= 0 && !swinging && self.canFight() && dist < (selfSlow ? 62 : 98 + (1 - k) * 35)) {
+    const punish = (opening || this.whiff > 0 || casting || (cr && cr.mode === 'rush')) && !zonedNow;
+    if (punish && dist < 92) this.wait = Math.min(this.wait, 0.04);
+    if (!this.plan && this.wait <= 0 && !swinging && !(cr && cr.hold) && self.canFight() && dist < (selfSlow ? 62 : 98 + (1 - k) * 35)) {
       const want = 0.9 * (0.25 + P.aggr) * (opening ? 2 + 3 * k : 1) * (foe.twoHanded() ? 1 : 1.4);
       const still = Math.abs(o.av) < 2 && this.t - this.mem.last > 1.2 ? 2 : 1;   // press an opening that never closes
-      if (R() < want * still * DT * 3) {
+      if (R() < want * still * DT * (punish ? 14 : 3.5)) {
         const weights = { high: 1, mid: 0.9, low: 0.8, thrust: 0.5 + P.patience * 0.4, diag: 0.9 };
         const fav = this.mem.favourite();
         if (fav.share > 0.4 && R() < k) { if (fav.k === 'high') { weights.thrust += 0.8; weights.low += 0.4; } else if (fav.k === 'low') weights.high += 1; else weights.diag += 0.6; }
         if (foe.regions.legR || foe.regions.legL) weights.low += 0.6;
         if (Math.abs(o.av) < 2) { if (Math.sin(o.ang) < -0.3) { weights.low += 2.5 * k + 1; weights.thrust += 0.3; weights.high *= 0.5; } else weights.high += 1.5; }   // go around a held guard
+        if (Math.sin(o.ang) > 0.3) weights.high += 2; else if (Math.sin(o.ang) < -0.6) weights.low += 2;   // cut where the blade is not
         const sty = STYLE[this.name] || {}; for (const w in sty) weights[w] *= sty[w];
         let sum = 0; for (const w in weights) sum += weights[w];
         let r = R() * sum, pick = 'high'; for (const w in weights) { r -= weights[w]; if (r <= 0) { pick = w; break; } }
         const baited = this.mem.parries / (this.mem.swings + 3);
         const feint = R() < P.feint * 0.6 + baited * k;
         this.start(pick, feint ? 'feint' : R() < 0.22 + P.aggr * 0.25 ? 'combo' : null);
-        this.lunge = !selfSlow && dist > 70 && R() < 0.15 + P.aggr * 0.7;
+        this.lunge = !selfSlow && dist > 66 && (punish || R() < 0.15 + P.aggr * 0.5);
         this.skew = (R() - 0.5) * (1 - k) * 1.1;             // aim error shrinks with experience
       }
     }
@@ -920,6 +1023,8 @@ class AI {
           else this.wait = (0.35 + R() * (1.1 - P.aggr)) * (1.35 - 0.5 * k) + P.patience * 0.3;
         }
       }
+    } else if (cr && cr.stick) {                   // steady guard chosen against the real cut geometry
+      gx = cr.gx; gy = cr.gy; rate = 1;
     } else if (dist < 105) {                       // guard, biased by what it has learned
       const fav = this.mem.favourite();
       const ang = fav.share > 0.38 ? (fav.k === 'high' || fav.k === 'diag' ? -1.05 : fav.k === 'low' ? 0.25 : -0.35) : -0.7;
@@ -2383,8 +2488,8 @@ function drawControls() {
 
 // ── skills.js  (zone, finisher slash, ultimate, charged slash, slot ring, shader fx)
 const SK = {                                   // every tunable lives here
-  zoneDur: 4.5, zoneCd: 10, zoneSlow: 0.22, zoneFade: 0.5, zoneSeverCut: 1, zoneVig: 0.4,
-  hold: 0.7, edge: 0.9, dwell: 0.38, farR: 1.5, steady: 0.35, aim: 0.52, ringTurn: 9, ringR: 2.8,
+  zoneDur: 4.5, zoneCd: 10, zoneSlow: 0.22, zoneFade: 0.5, zoneSeverCut: 1, zoneVig: 0.4, zonedHold: 2,
+  hold: 0.7, edge: 0.97, dwell: 0.5, farR: 2.2, steady: 0.35, aim: 0.52, ringTurn: 9, ringR: 2.8,
   chgMin: 0.5, chgMax: 2.2, chgCd: 0.9, chgSpeed: [320, 900], chgRange: [40, 240], drawT: 0.42, chgH: [12, 34], waveV: 300,
   finMax: 40, ultMax: 75, hitGain: 8, speedGain: 14, severGain: 12,            // meter fill rates
   finIn: 0.35, finTime: 1.5, finOut: 0.4, finSlow: 0.35, finSpeed: 900, finTol: 5, finMinSwipe: 28, finChunk: 150, finMaxCuts: 8, finAI: 4,
@@ -2439,17 +2544,21 @@ function shadeFx(c, ca, sh) {
   s.set(d); c.putImageData(id, 0, 0);
 }
 const Sk = {
-  s: [], zone: null, zk: 0, cut: null, waves: [], pend: [], view: null, shock: null, ca: 0, flashT: 0, wacc: 0, wgo: true, ec: NEUTRAL, ui: { rot: 0, a: 0 },
+  s: [], zones: [null, null], zk: [0, 0], split: Math.PI,
+  get zone() { const i = this.zones[0] ? 0 : this.zones[1] ? 1 : -1; return i < 0 ? null : { owner: i, t: this.zones[i].t }; },
+  set zone(v) { if (!v) this.zones = [null, null]; },
+  zoned(i) { return !!this.zones[1 - i] && !this.zones[i]; },
+  need(i, id) { return SK.hold * (id === 'zone' && this.zoned(i) ? SK.zonedHold : 1); }, cut: null, waves: [], pend: [], view: null, shock: null, ca: 0, flashT: 0, wacc: 0, wgo: true, ec: NEUTRAL, ui: { rot: 0, a: 0 },
   reset() {
     this.s = [0, 1].map(() => ({ cd: 0, chgCd: 0, fin: 0, ult: 0, hold: 0, armed: true, chg: 0, dwell: 0, sel: null, ai: null }));
-    this.zone = null; this.zk = 0; this.cut = null; this.waves = []; this.iai = []; this.pend = []; this.shock = null; this.ca = 0; this.flashT = 0; this.ec = NEUTRAL; this.wacc = 0; this.wgo = true;
+    this.zone = null; this.zk = [0, 0]; this.cut = null; this.waves = []; this.iai = []; this.pend = []; this.shock = null; this.ca = 0; this.flashT = 0; this.ec = NEUTRAL; this.wacc = 0; this.wgo = true;
     this.ui.rot = 0; this.ui.a = 0; audio.charge(0, false);
     for (const f of match.fighters) { f.tacc = 0; f.go = true; f.sc = false; } match.dgo = true; this.gx = 0; this.dgx = 0;
   },
   avail(i) {
     const st = this.s[i], f = match.fighters[i], r = [];
     if (!f.alive || this.cut || !f.holder || f.mode !== 'stand') return r;
-    if (st.chgCd <= 0) r.push('chg'); if (st.cd <= 0 && !this.zone) r.push('zone'); if (st.fin >= SK.finMax) r.push('fin'); if (st.ult >= SK.ultMax) r.push('ult');
+    if (st.chgCd <= 0) r.push('chg'); if (st.cd <= 0 && !this.zones[i]) r.push('zone'); if (st.fin >= SK.finMax) r.push('fin'); if (st.ult >= SK.ultMax) r.push('ult');
     return TUT ? TUT.filter(i, r) : r;
   },
   // the ring mirrors with the samurai: charge always sits on the side he faces
@@ -2469,19 +2578,20 @@ const Sk = {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return [pc, ai.control(E, P)]; }
     this.think(pc, ai, E, P); this.pre();
     if (this.cut) this.ec = NEUTRAL; else if (E.go) this.ec = ai.control(E, P);
+    if (this.s[1].aim) this.ec = { ...this.ec, sx: 0, sy: 0, parry: false };
     return [this.cut ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0 } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
   },
   pre() {
     const z = this.zone;
     match.fighters.forEach((f, i) => {
-      const ts = z ? (z.owner === i ? 1 : SK.zoneSlow) : 1; f.tacc += ts; f.go = f.tacc >= 1; if (f.go) f.tacc -= 1;
+      const ts = this.zoned(i) ? SK.zoneSlow : 1; f.tacc += ts; f.go = f.tacc >= 1; if (f.go) f.tacc -= 1;
       if (this.cut && f.alive && (this.cut.owner === i || f.mode === 'stand' || f.mode === 'rise')) f.go = false;
     });
     this.wacc += z ? SK.zoneSlow : 1; this.wgo = this.wacc >= 1; if (this.wgo) this.wacc -= 1; match.dgo = this.wgo;
   },
   think(pc, ai, E, P) {
     const [a, b] = this.s; for (const st of this.s) { st.cd -= DT; st.chgCd -= DT; }
-    if (this.cut) { a.chg = b.chg = 0; b.ai = null; a.sel = null; a.hold = 0; return; }
+    if (this.cut) { a.chg = b.chg = 0; b.ai = b.aim = null; a.sel = null; a.hold = 0; return; }
     // player: pushing the right stick to its rim and dwelling reveals the ring; aiming at a slot fills its timer
     const m = hyp(pc.sx, pc.sy), ang = Math.atan2(pc.sy, pc.sx);
     if (a.ang === undefined) a.ang = ang;
@@ -2493,25 +2603,34 @@ const Sk = {
     a.sel = sel;
     if (sel === 'chg') { if (a.armed) a.chg = Math.min(SK.chgMax, a.chg + DT); }
     else { if (a.chg > 0) { if (a.chg >= SK.chgMin && P.alive && P.mode === 'stand') this.fire(0, a.chg); a.chg = 0; }
-      if (sel && a.armed) { a.hold += DT; if (a.hold >= SK.hold) { this.cast(0, sel); a.hold = 0; a.armed = false; } } else a.hold = Math.max(0, a.hold - DT * 0.6); }
+      if (sel && a.armed) { a.hold += DT; if (a.hold >= this.need(0, sel)) { this.cast(0, sel); a.hold = 0; a.armed = false; } } else a.hold = Math.max(0, a.hold - DT * 0.6); }
     // enemy AI uses the same skills through the same entry points
     const k = 0.5 + 0.5 * (ai.skill || 0.5), dist = Math.abs(P.x - E.x), R = Math.random;
     if (b.ai) { if (!E.alive || E.mode !== 'stand' || !P.alive) { b.ai = null; b.chg = 0; } else { b.chg += DT; if (b.chg >= b.ai) { this.fire(1, b.chg); b.chg = 0; b.ai = null; } } return; }
-    const av = this.avail(1); if (!av.length || !P.alive) return;
-    // Skills are used on purpose, not by dice: it looks for an opening or a need, and keeps a gap between uses.
-    b.gap = Math.max(0, (b.gap || 0) - DT); b.sk = (b.sk || 0) - DT; if (b.sk > 0 || b.gap > 0) return; b.sk = 0.2 + R() * 0.1;
-    const open = P.mode !== 'stand' || P.recoilT > 0.02 || !P.holder, striking = Math.abs(P.sword.av) > 7, guarding = P.parryT > 0;
-    const losing = E.blood < P.blood - 15 || E.blood < 45, facing = (P.x - E.x) * E.face > 0, used = id => { b.gap = lerp(6, 3, k) + R() * 2.5; this.cast(1, id); };
+    const av = this.avail(1);
+    if (b.aim) {
+      if (!av.includes(b.aim) || !P.alive || E.mode !== 'stand') { b.aim = null; return; }
+      b.zp += DT; if (b.zp >= SK.dwell + this.need(1, b.aim)) { const id = b.aim; b.aim = null; b.gap = 1.5 + R(); this.cast(1, id); }
+      return;
+    }
+    if (!av.length || !P.alive || E.mode !== 'stand') return;
+    b.gap = Math.max(0, (b.gap || 0) - DT); b.sk = (b.sk || 0) - DT; if (b.sk > 0) return; b.sk = 0.15;
+    const open = P.mode !== 'stand' || P.recoilT > 0.02 || !P.holder || a.sel === 'zone' || a.sel === 'ult', striking = Math.abs(P.sword.av) > 7;
+    const losing = E.blood < P.blood - 10 || E.blood < 55, facing = (P.x - E.x) * E.face > 0, used = id => { b.aim = id; b.zp = 0; };
     if (!facing) return;
-    if (av.includes('ult') && dist < 170 && !guarding && (open ? R() < 0.7 : losing && R() < 0.3)) used('ult');
-    else if (av.includes('fin') && dist < 110 && !guarding && (open ? R() < 0.7 : (losing || P.blood < 40) && !striking && R() < 0.25)) used('fin');
-    else if (av.includes('zone') && dist < 100 && ((striking && losing && R() < 0.5) || (losing && R() < 0.12) || (open && R() < 0.06))) used('zone');
-    else if (av.includes('chg') && dist > 38 && dist < 88 && !guarding && !striking && (open ? R() < 0.5 : R() < 0.07 * k)) { b.ai = SK.chgMin + clamp((dist + 8 - SK.chgRange[0]) / (SK.chgRange[1] - SK.chgRange[0]), 0, 1) * (SK.chgMax - SK.chgMin); b.chg = DT; b.gap = lerp(3.5, 2, k) + R() * 1.5; }
+    if (av.includes('zone') && this.zoned(1)) { if (dist > 45 || open) used('zone'); return; }   // answer the player's zone
+    if (b.gap > 0) return;
+    const safe = open || (dist > 62 && !striking);                                              // casting leaves the sword idle
+    if (av.includes('ult') && dist < 170 && safe) used('ult');
+    else if (av.includes('fin') && dist < 120 && safe) used('fin');
+    else if (av.includes('zone') && dist < 110 && safe && (losing || open || R() < 0.12)) used('zone');
+    else if (av.includes('chg') && dist > 55 && dist < 150 && !striking && (open || R() < 0.1)) { b.ai = SK.chgMin + clamp((dist + 8 - SK.chgRange[0]) / (SK.chgRange[1] - SK.chgRange[0]), 0, 1) * (SK.chgMax - SK.chgMin); b.chg = DT; b.gap = 2 + R(); }
   },
+
   cast(i, id) {
     const st = this.s[i], f = match.fighters[i], foe = match.fighters[1 - i]; if (!this.avail(i).includes(id)) return;
     const imp = tier => { gore.imp = { x: f.x, y: f.joints.neck.y, k: 1, t0: clock, end: clock + 0.09, dur: 0.09, tier, ang: 0 }; };
-    if (id === 'zone') { st.cd = SK.zoneCd; this.zone = { owner: i, t: 0 }; imp(0); gore.stop = Math.max(gore.stop, 0.07); gore.shake += 3; this.ca = 3; audio.play('zoneOn', f.x, 0.9); vib([20, 30, 40]); }
+    if (id === 'zone') { st.cd = SK.zoneCd; this.zones[i] = { t: 0 }; imp(0); gore.stop = Math.max(gore.stop, 0.07); gore.shake += 3; this.ca = 3; audio.play('zoneOn', f.x, 0.9); vib([20, 30, 40]); }
     else {
       const c = this.cut = { kind: id, owner: i, t: 0, lines: [], strokes: new Map(), cuts: 0, sched: [], auto: id === 'fin' && i === 1 ? Array.from({ length: SK.finAI }, (_, k) => SK.finIn + 0.12 + k * 0.3) : [], from: null };
       if (id === 'fin') { st.fin = 0; imp(1); audio.play('finOn', W / 2, 0.9); }
@@ -2561,7 +2680,7 @@ const Sk = {
   // ── after the physics step: waves, zone timer, ultimate pose, sparks
   post(ev) {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return; }
-    const z = this.zone; if (z && (z.t += DT) >= SK.zoneDur) { this.zone = null; this.wacc = 1; match.dgo = true; audio.play('zoneOff', W / 2, 0.8); }
+    this.zones.forEach((z, i) => { if (z && (z.t += DT) >= SK.zoneDur) { this.zones[i] = null; if (!this.zone) { this.wacc = 1; match.dgo = true; } audio.play('zoneOff', W / 2, 0.8); } });
     for (let i = 0; i < 2; i++) { const st = this.s[i], f = match.fighters[i]; if (st.release != null) { const rp = st.release; st.release = null; this.slashNow(i, rp); } f.sword.sheath = f.sword.pose = false; if (st.chg > 0 || st.draw > 0) this.iaiPose(f, st); if (st.chg > 0 && f.alive && Math.random() < 0.4 * st.chg / SK.chgMax) gore.emit('spark', lerp(f.sword.bx, f.sword.tx, Math.random()), lerp(f.sword.by, f.sword.ty, Math.random()), (Math.random() - 0.5) * 60, -30 - Math.random() * 50, 0.3, '#ffffff'); }
     for (const w of this.waves) {
       const foe = match.fighters[1 - w.o], dx = w.d * SK.waveV * DT; w.x += dx; w.left -= Math.abs(dx); w.age += DT;
@@ -2711,7 +2830,8 @@ const Sk = {
     const st = this.s[0]; if (!st) return; const u = this.ui, P = match.fighters[0];
     u.rot = wrap(u.rot + wrap(0 - u.rot) * Math.min(1, dt * SK.ringTurn));
     u.a += ((!this.cut && (st.chg > 0 || (st.dwell >= SK.dwell && this.avail(0).length)) ? 1 : 0) - u.a) * Math.min(1, dt * 14);
-    const zt = this.zone && this.zone.t < SK.zoneDur - SK.zoneFade ? 1 : 0; this.zk += clamp(zt - this.zk, -dt / SK.zoneFade, dt / SK.zoneFade);
+    this.zones.forEach((z, i) => { const zt = z && z.t < SK.zoneDur - SK.zoneFade ? 1 : 0; this.zk[i] += clamp(zt - this.zk[i], -dt / SK.zoneFade, dt / SK.zoneFade); });
+    this.split += wrap((P.face > 0 ? Math.PI : 0) - this.split) * Math.min(1, dt * 2.2);   // white stays behind the player, swinging round slowly
     this.flashT = Math.max(0, this.flashT - dt); this.ca = Math.max(0, this.ca - dt * 14);
     if (this.shock && (this.shock.t += dt) > 0.9) this.shock = null;
     const mc = Math.max(st.chg, this.s[1].chg) / SK.chgMax; audio.charge(clamp(mc, 0, 1), mc > 0);
@@ -2803,19 +2923,38 @@ const Sk = {
   // ── drawing (screen space)
   arc(cx, cy, r, a0, a1, s, col) { vx.fillStyle = col; const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * r / s)); for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; vx.fillRect(Math.round((cx + Math.cos(a) * r) / s) * s, Math.round((cy + Math.sin(a) * r) / s) * s, s, s); } },
   pline(a, b, s, col) { vx.fillStyle = col; const n = Math.ceil(hyp(b.x - a.x, b.y - a.y) / s) + 1; for (let i = 0; i <= n; i++) vx.fillRect(Math.round((a.x + (b.x - a.x) * i / n) / s) * s, Math.round((a.y + (b.y - a.y) * i / n) / s) * s, s, s); },
+  vignette() {                                // player white, enemy black; both at once split the screen
+    if (!W0 || !H0 || (this.zk[0] <= 0.01 && this.zk[1] <= 0.01)) return;
+    const key = W0 + 'x' + H0;
+    if (this._zkey !== key) { this._zkey = key; this._zs = ['255,255,255', '0,0,0'].map((rgb, i) => { const c = document.createElement('canvas'); c.width = W0; c.height = H0; const x = c.getContext('2d'), g = x.createRadialGradient(W0 / 2, H0 / 2, H0 * 0.25, W0 / 2, H0 / 2, Math.hypot(W0, H0) * 0.55); g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(1, `rgba(${rgb},${i ? 0.8 : SK.zoneVig + 0.1})`); x.fillStyle = g; x.fillRect(0, 0, W0, H0); return c; }); }
+    const both = Math.min(this.zk[0], this.zk[1]), R = W0 + H0, px = Math.max(3, Math.round(4 * dpr));
+    for (let i = 0; i < 2; i++) {
+      if (this.zk[i] <= 0.01) continue;
+      vx.save(); vx.globalAlpha = this.zk[i];
+      if (both > 0.01) {
+        const a = this.split + i * Math.PI, nx = Math.cos(a), ny = Math.sin(a), push = (1 - both) * R * 0.5;
+        const at = (t, n) => [W0 / 2 - ny * t + nx * n, H0 / 2 + nx * t + ny * n];
+        vx.beginPath();
+        for (let k = -20; k <= 20; k++) { const t = k / 20 * R, w = Math.sin((i ? -k : k) * 0.9 + clock * 1.6) * px * (i ? -3 : 3); vx.lineTo(...at(t, w - push)); }
+        vx.lineTo(...at(R, R)); vx.lineTo(...at(-R, R)); vx.closePath(); vx.clip();
+      }
+      vx.drawImage(this._zs[i], 0, 0); vx.restore();
+    }
+  },
   drawScreen() {
     if (!this.s.length) return; const g = input.layout, st = this.s[0], u = this.ui, R = g.R, r = R.r, s = Math.max(2, Math.round(3 * dpr));
-    if (this.zk > 0.01 && W0 && H0) { let spr = this._zspr; if (!spr || spr._w !== W0 || spr._h !== H0) { spr = this._zspr = document.createElement('canvas'); spr.width = W0; spr.height = H0; spr._w = W0; spr._h = H0; const sc = spr.getContext('2d'); const gr = sc.createRadialGradient(W0 / 2, H0 / 2, H0 * 0.3, W0 / 2, H0 / 2, Math.hypot(W0, H0) * 0.55); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, `rgba(255,255,255,${SK.zoneVig.toFixed(3)})`); sc.fillStyle = gr; sc.fillRect(0, 0, W0, H0); } vx.globalAlpha = this.zk; vx.drawImage(spr, 0, 0); vx.globalAlpha = 1; }
+    this.vignette();
     if (this.flashT > 0) { vx.fillStyle = `rgba(255,255,255,${(0.55 * this.flashT / 0.07).toFixed(2)})`; vx.fillRect(0, 0, W0, H0); }
     if (!this.cut && match.fighters[0].alive) for (const [f, col, a0] of [[!TUT || TUT.bars === 'fin' ? st.fin / SK.finMax : 0, SCOL.fin, 2.35], [!TUT || TUT.bars === 'ult' ? st.ult / SK.ultMax : 0, SCOL.ult, 0.35]]) if (f > 0.02) { vx.globalAlpha = 0.85 * (f >= 1 ? 0.6 + 0.4 * Math.sin(clock * 10) : 1); this.arc(R.x, R.y, r * 1.16, a0, a0 + 0.75 * f, s, col); vx.globalAlpha = 1; }
     if (u.a > 0.02 && !this.cut) for (const id of this.avail(0)) {            // slot ring: hidden slots are simply not drawn
-      const a = u.rot + this.slotAng(id), sel = st.sel === id, p = id === 'chg' ? clamp(st.chg / SK.chgMax, 0, 1) : sel ? clamp(st.hold / SK.hold, 0, 1) : 0, half = 0.46, rr = r * SK.ringR, col = SCOL[id];
+      const a = u.rot + this.slotAng(id), sel = st.sel === id, p = id === 'chg' ? clamp(st.chg / SK.chgMax, 0, 1) : sel ? clamp(st.hold / this.need(0, id), 0, 1) : 0, half = 0.46, rr = r * SK.ringR, col = SCOL[id];
       vx.globalAlpha = u.a * (sel ? 0.9 : 0.5); this.arc(R.x, R.y, rr, a - half, a + half, s, '#e9e2d0'); this.arc(R.x, R.y, rr - s, a - half, a + half, s, '#e9e2d0');
       if (p > 0) { vx.globalAlpha = u.a; const c2 = p > 0.97 ? '#ffffff' : col; this.arc(R.x, R.y, rr, a - half, a - half + 2 * half * p, s, c2); this.arc(R.x, R.y, rr - s, a - half, a - half + 2 * half * p, s, c2); }
       const ps = Math.max(2, Math.round(r * 0.5 / 8)), ic = SICON[id]; let ix = Math.round((R.x + Math.cos(a) * r * 2.2 - ps * 4) / ps) * ps, iy = Math.round((R.y + Math.sin(a) * r * 2.2 - ps * 4) / ps) * ps; ix = clamp(ix, 2, Math.max(2, W0 - 8 * ps - 2)); iy = clamp(iy, 2, Math.max(2, H0 - 8 * ps - 2));
       vx.globalAlpha = u.a; for (const [dx, col2] of [[ps * 0.5, '#05040a'], [0, sel && p > 0.5 ? '#ffffff' : col]]) { vx.fillStyle = col2; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (ic[y][x] === '#') vx.fillRect(ix + x * ps + dx, iy + y * ps + dx, ps, ps); }
     }
-    vx.globalAlpha = 1; const c = this.cut; if (!c) return;
+    vx.globalAlpha = 1;
+    const c = this.cut; if (!c) return;
     const t = c.t, bk = c.kind === 'fin' ? (t < 0.3 ? eio(t / 0.3) : t < SK.finIn + SK.finTime ? 1 : 1 - eio(clamp((t - SK.finIn - SK.finTime) / SK.finOut, 0, 1))) : (t < 0.4 ? eio(t / 0.4) : t < SK.ultOut ? 1 : 1 - eio(clamp((t - SK.ultOut) / (SK.ultEnd - SK.ultOut), 0, 1))), bh = Math.round(H0 * SK.bars * bk);
     vx.fillStyle = '#000'; vx.fillRect(0, 0, W0, bh); vx.fillRect(0, H0 - bh, W0, bh);
     if (c.kind !== 'fin') return;
