@@ -1277,11 +1277,12 @@ function polyRaw(c, pts, col) {
 // ── custom.js
 const PALETTE = [['Sumi', '#17161b'], ['Kachi', '#1b2030'], ['Enji', '#4e1117'], ['Rikyu', '#2b2e22'], ['Tetsu', '#3a3d42'], ['Hai', '#5c5852'], ['Kuchiba', '#4a3a22'], ['Kurobeni', '#2a1a24'], ['Onando', '#1d2e30'], ['Bengara', '#45211a']];
 const colours = PALETTE.map(p => p[0]);
+const BLADE_NAMES = ['Samurai 1','Samurai 2','Samurai 3','Samurai 4','Samurai 5','Samurai 6','Samurai 7','Samurai 8','Samurai 9','Samurai 10','Samurai 11','Samurai 12','Samurai 13','Samurai 14','Samurai 15','Samurai 16','Samurai 17','Samurai 18','Samurai 19','Samurai 20','Samurai 21','Samurai 22','Samurai 23','Samurai 24','Samurai 25','Samurai 26','Samurai 27','Samurai 28','Samurai 29','Samurai 30','Samurai 31','Samurai 32','Samurai 33','Samurai 34','Samurai 35','Samurai 36','Samurai 37','Samurai 38','Samurai 39','Samurai 40','Samurai 41','Samurai 42','Samurai 43','Samurai 44','Samurai 45','Samurai 46','Samurai 47','Samurai 48','Samurai 49','Samurai 50','Samurai 51','Samurai 52','Samurai 53','Samurai 54','Samurai 55','Samurai 56','Samurai 57','Samurai 58','Samurai 59','Samurai 60','Samurai 61','Samurai 62','Samurai 63','Samurai 64','Samurai 65','Samurai 66','Samurai 67','Samurai 68','Samurai 69','Samurai 70','Samurai 71','Samurai 72','Samurai 73','Samurai 74','Samurai 75','Samurai 76','Samurai 77','Samurai 78','Samurai 79','Samurai 80','Samurai 81','Samurai 82','Samurai 83','Samurai 84','Samurai 85','Samurai 86','Samurai 87','Samurai 88','Samurai 89','Samurai 90','Samurai 91','Samurai 92','Samurai 93','Samurai 94','Samurai 95','Samurai 96','Samurai 97','Samurai 98','Samurai 99','Samurai 100'];
 const STYLE_NAMES = ['Ronin', 'Hatamoto', 'Daimyo', 'Ashigaru', 'Yojimbo', 'Kensei', 'Onmyoji', 'Yamabushi', 'Sohei', 'Komuso', 'Shinobi', 'Kunoichi', 'Onna musha', 'Hitokiri', 'Shogun Guard', 'Oni Warrior', 'Red Devil', 'Black Crow', 'White Heron', 'Blue Wave', 'Autumn Maple', 'Snow Walker', 'Marsh Hunter', 'Sea Raider', 'Old Master', 'Wandering Monk', 'Court Noble', 'Clan Heir', 'Castle Sentry', 'Mountain Bandit', 'Duelist', 'Iaido Adept', 'Nodachi Giant', 'Twin Saya', 'Kabuki Blade', 'Tengu', 'Fox Mask', 'Iron Bulwark', 'Jade Guard', 'Sun Spear', 'Night Watch', 'Ferryman', 'Farmer Sword', 'Exile', 'Temple Blade', 'Storm Rider', 'Plum Blossom', 'Ash Veteran', 'Bone Reaper', 'Last Samurai'];
-const STYLE_KEYS = ['colorA', 'colorB', 'colorC', 'inner', 'outfit', 'lower', 'armor', 'outer', 'hair', 'headwear', 'accessory', 'pattern', 'face', 'blade', 'shape'];
+const STYLE_KEYS = ['colorA', 'colorB', 'colorC', 'inner', 'outfit', 'lower', 'armor', 'outer', 'hair', 'headwear', 'accessory', 'pattern', 'face', 'blade', 'shape'].slice(0, 13);
 const STYLES = [[0, 4, 2, 5, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0], [1, 0, 5, 5, 4, 0, 0, 3, 0, 0, 2, 1, 0, 0, 0], [7, 0, 6, 5, 4, 0, 2, 2, 0, 0, 0, 4, 0, 2, 2], [4, 0, 2, 4, 0, 3, 1, 0, 2, 1, 0, 0, 0, 0, 1], [0, 0, 4, 4, 2, 0, 0, 1, 3, 0, 4, 0, 2, 0, 0], [5, 0, 2, 0, 0, 0, 0, 3, 5, 0, 2, 0, 4, 2, 3], [5, 7, 7, 8, 4, 2, 0, 1, 1, 5, 4, 2, 0, 2, 1], [6, 5, 2, 5, 3, 3, 0, 0, 3, 0, 3, 2, 0, 0, 1], [0, 5, 5, 5, 3, 0, 1, 0, 4, 7, 1, 0, 2, 0, 2], [4, 4, 5, 5, 3, 2, 0, 0, 4, 2, 3, 0, 0, 0, 1], [0, 0, 0, 0, 5, 3, 3, 0, 2, 7, 1, 0, 3, 1, 1], [7, 0, 9, 5, 1, 3, 3, 0, 1, 0, 1, 2, 0, 1, 1], [2, 5, 6, 5, 4, 0, 1, 0, 1, 0, 2, 4, 0, 0, 2], [2, 0, 0, 0, 2, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0], [0, 0, 6, 2, 4, 0, 2, 2, 0, 4, 3, 1, 0, 1, 2], [2, 0, 5, 0, 0, 0, 2, 0, 3, 8, 3, 0, 3, 1, 2], [2, 2, 6, 0, 4, 0, 2, 0, 2, 8, 3, 0, 3, 2, 2], [0, 0, 4, 0, 2, 1, 1, 4, 1, 7, 1, 0, 0, 3, 0], [5, 5, 4, 5, 4, 0, 0, 1, 1, 3, 0, 0, 0, 2, 1], [1, 5, 8, 5, 0, 0, 0, 1, 0, 0, 2, 4, 0, 0, 0], [9, 6, 2, 5, 0, 0, 0, 1, 1, 3, 2, 2, 0, 0, 0], [5, 4, 1, 4, 3, 1, 0, 4, 5, 2, 1, 0, 0, 3, 1], [3, 6, 5, 6, 3, 3, 3, 4, 2, 2, 3, 0, 0, 0, 1], [8, 0, 9, 5, 5, 3, 0, 0, 3, 0, 0, 3, 2, 0, 3], [4, 4, 0, 5, 6, 0, 0, 1, 4, 0, 2, 0, 4, 0, 1], [6, 0, 5, 6, 3, 2, 0, 0, 4, 3, 3, 0, 0, 0, 1], [7, 5, 6, 5, 4, 2, 0, 3, 0, 5, 4, 4, 0, 2, 1], [1, 4, 5, 5, 4, 0, 3, 3, 0, 0, 2, 0, 0, 0, 0], [3, 0, 6, 4, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 2], [6, 3, 0, 4, 6, 1, 0, 4, 3, 0, 3, 3, 2, 0, 2], [0, 1, 5, 5, 0, 0, 0, 0, 0, 0, 4, 0, 0, 2, 0], [0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [6, 0, 2, 4, 6, 1, 3, 0, 3, 2, 3, 3, 2, 3, 2], [1, 0, 9, 5, 2, 0, 3, 0, 1, 0, 4, 0, 0, 0, 0], [9, 7, 8, 5, 4, 2, 0, 1, 5, 0, 1, 3, 0, 2, 3], [2, 0, 0, 5, 3, 3, 0, 4, 3, 5, 1, 0, 3, 1, 1], [5, 2, 9, 2, 0, 0, 0, 1, 1, 7, 1, 0, 3, 2, 1], [4, 0, 0, 0, 0, 1, 2, 0, 4, 4, 0, 3, 3, 1, 2], [8, 3, 6, 5, 4, 0, 1, 3, 0, 1, 3, 1, 0, 0, 0], [9, 0, 6, 5, 0, 1, 3, 2, 1, 1, 2, 0, 0, 2, 2], [1, 0, 4, 0, 2, 1, 1, 1, 0, 6, 1, 0, 0, 3, 1], [8, 4, 5, 6, 3, 2, 0, 0, 4, 3, 3, 0, 0, 0, 1], [3, 6, 5, 6, 6, 3, 0, 0, 2, 3, 3, 0, 0, 0, 1], [7, 4, 0, 4, 6, 1, 0, 4, 5, 0, 1, 2, 2, 3, 0], [6, 5, 2, 5, 1, 0, 3, 0, 4, 0, 3, 2, 0, 0, 1], [8, 1, 5, 5, 0, 0, 1, 4, 1, 6, 1, 0, 0, 0, 2], [7, 5, 5, 5, 1, 0, 0, 1, 5, 0, 2, 2, 0, 2, 0], [4, 0, 2, 0, 6, 1, 1, 2, 2, 0, 3, 1, 1, 3, 3], [5, 0, 2, 0, 5, 1, 3, 0, 3, 7, 3, 0, 3, 1, 2], [2, 5, 6, 5, 4, 0, 2, 2, 0, 4, 2, 4, 0, 1, 2]];
 const OPTIONS = [
-  ['samurai', 'Samurai Type', STYLE_NAMES], ['shape', 'Blade Shape', ['Katana', 'Straight', 'Tachi', 'Broad']],
+  ['samurai', 'Samurai Type', STYLE_NAMES],
   ['height', 'Height', ['Short', 'Average', 'Tall']], ['build', 'Weight', ['Lean', 'Average', 'Heavy']],
   ['torso', 'Proportions', ['Balanced', 'Broad Shoulders', 'Slim Waist', 'Stocky']],
   ['hair', 'Hair', ['Topknot', 'Long Tail', 'Cropped', 'Wild', 'Shaved', 'Loose Long']], ['hairColor', 'Hair Colour', ['Black', 'Brown', 'Grey', 'White', 'Auburn']],
@@ -1293,15 +1294,15 @@ const OPTIONS = [
   ['accessory', 'Accessory', ['None', 'Scarf', 'Headband', 'Rope Belt', 'Spare Sheath']],
   ['colorA', 'Main Colour', colours], ['colorB', 'Leg Colour', colours], ['colorC', 'Accent', colours],
   ['pattern', 'Pattern', ['Plain', 'Stripes', 'Dots', 'Checks', 'Hem Band']],
-  ['blade', 'Blade', ['Steel', 'Dark Steel', 'Bright', 'Blued']], ['wrap', 'Hilt Wrap', colours],
+  ['sword', 'Samurai', BLADE_NAMES], ['wrap', 'Hilt Wrap', colours],
 ];
-const DEFAULT_LOOK = { samurai: 0, _s: -1, shape: 0, height: 1, build: 1, torso: 0, hair: 0, hairColor: 0, face: 0, skin: 1, outfit: 0, inner: 5, outer: 1, lower: 0, armor: 0, headwear: 0, accessory: 2, colorA: 1, colorB: 0, colorC: 2, pattern: 0, blade: 0, wrap: 2 };
+const DEFAULT_LOOK = { samurai: 0, _s: -1, sword: 0, shape: 0, height: 1, build: 1, torso: 0, hair: 0, hairColor: 0, face: 0, skin: 1, outfit: 0, inner: 5, outer: 1, lower: 0, armor: 0, headwear: 0, accessory: 2, colorA: 1, colorB: 0, colorC: 2, pattern: 0, blade: 0, wrap: 2 };
 function applyStyle(l) { if (l._s === l.samurai) return l; const i = l._s = l.samurai; STYLE_KEYS.forEach((k, n) => l[k] = STYLES[i][n]); Object.assign(l, [
   { headwear: 3, outer: 0, armor: 0 }, { headwear: 4, armor: 2 }, { headwear: 0, outer: 1, armor: 0 }, { headwear: 7, outer: 0 }, { headwear: 1, armor: 1 },
   { headwear: 0, hair: 3, armor: 0 }, { headwear: 8, armor: 2 }, { headwear: 6, outer: 4, armor: 0 }, { headwear: 0, hair: 0, outfit: 5, armor: 3, outer: 0 }, { headwear: 5, outer: 3, armor: 0, outfit: 4 }][i % 10]); return l; }
 // [shoulder guard, long coat, back banner, crest, face guard]
 const gearOf = l => { const i = l.samurai || 0; const f = i % 10, v = i / 10 | 0; return [[0, 2, 0, 0, 1, 0, 2, 0, 0, 1][f], [v % 2, 0, 2, 1, 0, 0, 0, 0, 0, 2][f], f === 4 || (f === 1 && v % 2) ? 1 : 0, 1 + (v + (f === 6 ? 2 : 0)) % 4, f === 6 || (f === 1 && v > 1) || (f === 3 && v % 2) ? 1 : 0, f === 5 || (f === 0 && v > 2) ? 1 : 0]; };
-function randomLook(r) { const pick = n => r() * n | 0, l = { samurai: pick(50), _s: -1, height: pick(3), build: pick(3), torso: pick(4), hairColor: pick(5), skin: pick(4), wrap: pick(10) }; return applyStyle(l); }
+function randomLook(r) { const pick = n => r() * n | 0, l = { samurai: pick(50), _s: -1, sword: pick(100), height: pick(3), build: pick(3), torso: pick(4), hairColor: pick(5), skin: pick(4), wrap: pick(10) }; return applyStyle(l); }
 
 // ── gore.js
 
@@ -1857,24 +1858,80 @@ const limb = (c, a, b, r0, r1, col) => limb3(c, a, b, r0, r1, col, 0);
 const _blobRows = new Map();
 function blobRaw(c, x, y, rx, ry, col) { c.fillStyle = col; if (Number.isInteger(rx) && Number.isInteger(ry)) { const k = rx + ',' + ry; let rows = _blobRows.get(k); if (!rows) { rows = []; for (let j = -ry; j <= ry; j++) rows.push([j, Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx)]); _blobRows.set(k, rows); } for (let i = 0; i < rows.length; i++) c.fillRect(Math.round(x) - rows[i][1], Math.round(y) + rows[i][0], rows[i][1] * 2 + 1, 1); return; } for (let j = -ry; j <= ry; j++) { const w = Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1); } }
 
+// -- 100 Samurai sword designs: [curve, width, steel, edge, handle, guard]
+// Colours stay dark only: black, white, grey, dark red outline, dark brown or metal handles.
+const DK = '#14101c', DKRED = '#4a0d14';
+const BLADES = [
+[0.07,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.07,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.07,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
+[0.07,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.07,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.07,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
+[0.07,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.07,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.07,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
+[0.07,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],
+[0,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],
+[0,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],
+[0,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0.13,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],
+[0.13,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.13,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0.13,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],
+[0.13,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.13,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0.13,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],
+[0.13,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.13,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0.13,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],
+[0.045,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.045,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.045,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
+[0.045,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.045,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.045,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
+[0.045,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.045,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.045,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
+[0.045,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[-0.03,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[-0.03,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],
+[-0.03,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[-0.03,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[-0.03,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],
+[-0.03,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[-0.03,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[-0.03,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],
+[-0.03,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[-0.03,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[-0.06,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],
+[-0.06,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[-0.06,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[-0.06,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],
+[-0.06,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[-0.06,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[-0.06,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],
+[-0.06,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[-0.06,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[-0.06,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],
+[0.09,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.09,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.09,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
+[0.09,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.09,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.09,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
+[0.09,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.09,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.09,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
+[0.09,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0.02,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.02,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],
+[0.02,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0.02,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.02,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],
+[0.02,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0.02,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.02,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],
+[0.02,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0.02,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0.11,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],
+[0.11,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.11,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0.11,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],
+[0.11,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.11,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0.11,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],
+[0.11,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.11,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0.11,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],
+[0.05,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.05,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.05,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
+[0.05,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.05,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.05,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
+[0.05,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.05,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.05,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
+[0.05,0.95,'#5d6678','#aebdd4','#241a20','#2c3038']
+];
+const bladeOf = look => BLADES[((look && (look.sword != null ? look.sword : look.blade)) || 0) % 100] || BLADES[0];
+
 function drawSword(c, s, look, blood, fc = 1, rest = 0) {
   const dx = Math.cos(s.ang), dy = Math.sin(s.ang); let nx = -dy, ny = dx;
+  const bd = bladeOf(look), curve = bd[0], wd0 = bd[1], steel = bd[2], edge = bd[3], handle = bd[4], guard = bd[5];
+  const wrapCol = PALETTE[look.wrap] ? PALETTE[look.wrap][1] : handle;
   const gx = s.hx - dx * 7, gy = s.hy - dy * 7;
-  cap(c, gx, gy, s.bx, s.by, 1.4, '#17121a'); // tsuka
-  for (let i = 1; i < 5; i++) { const u = i / 5; rect(c, lerp(gx, s.bx, u), lerp(gy, s.by, u), 1, 1, mx(PALETTE[look.wrap][1], '#ffffff', 0.25)); }
-  cap(c, gx, gy, gx, gy, 1.2, '#7d6636');
+  // tsuka: dark handle, dark outline, wrap bands, metal pommel
+  cap(c, gx, gy, s.bx, s.by, 1.65, DK);
+  cap(c, gx, gy, s.bx, s.by, 1.35, handle);
+  for (let i = 1; i < 5; i++) { const u = i / 5; cap(c, lerp(gx, s.bx, u) - nx * 1.3, lerp(gy, s.by, u) - ny * 1.3, lerp(gx, s.bx, u) + nx * 1.3, lerp(gy, s.by, u) + ny * 1.3, 0.45, mx(wrapCol, '#000000', 0.35)); }
+  cap(c, gx + dx * 0.6, gy + dy * 0.6, gx + dx * 0.6, gy + dy * 0.6, 1.15, '#5a5e68'); rect(c, gx, gy, 1, 1, '#d8dce2');
   if (!s.sheath) {
     s._es = (s._es ?? fc) + clamp((Math.abs(s.av || 0) > 2.5 ? Math.sign(s.av) : nx * fc >= 0 ? 1 : -1) - (s._es ?? fc), -0.34, 0.34);
-    const es = s._es, len = hyp(s.tx - s.bx, s.ty - s.by);
-    const sori = [0.07, 0, 0.13, 0.045][look.shape || 0], wd = look.shape === 3 ? 1.55 : look.shape === 1 ? 0.85 : 1;
-    const pt = u => { const k = -Math.sin(u * Math.PI) * len * sori * es; return [lerp(s.bx, s.tx, u) + nx * k, lerp(s.by, s.ty, u) + ny * k]; };   // real sori curve
-    for (let i = 0; i < 8; i++) { const a = pt(i / 8), z = pt((i + 1) / 8), r = (i > 6 ? 0.5 : 1) * wd;
-      cap(c, a[0], a[1], z[0], z[1], r, mx(STEEL[look.blade], '#1c2232', 0.35));
-      cap(c, a[0] + nx * es * 0.7 * wd, a[1] + ny * es * 0.7 * wd, z[0] + nx * es * 0.45 * wd, z[1] + ny * es * 0.45 * wd, 0.3, '#f4f8ff');
-      if (i < 6) cap(c, a[0] - nx * es * 0.25, a[1] - ny * es * 0.25, z[0] - nx * es * 0.25, z[1] - ny * es * 0.25, 0.25, '#5d687c');
-      if (blood > 0.05 && i / 8 > 1 - blood * 0.8) cap(c, a[0], a[1], z[0], z[1], 0.5, '#9c0e18'); }
+    const es = s._es, len = hyp(s.tx - s.bx, s.ty - s.by) || BLADE;
+    const wd = wd0, N = 12;
+    const ptAt = (u, off) => { const k = -Math.sin(u * Math.PI) * len * curve * es + off * es; return [lerp(s.bx, s.tx, u) + nx * k, lerp(s.by, s.ty, u) + ny * k]; };
+    const edgePts = [], spinePts = [], midPts = [];
+    for (let i = 0; i <= N; i++) { const u = i / N, taper = 1 - Math.max(0, u - 0.72) / 0.28 * 0.85; edgePts.push(ptAt(u, 1.05 * wd * taper)); spinePts.push(ptAt(u, -1.05 * wd * taper)); midPts.push(ptAt(u, 0.15 * wd * taper)); }
+    const tip = ptAt(1, 0); edgePts[N] = tip; spinePts[N] = tip;
+    const poly = pts => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); };
+    poly(spinePts.slice().reverse().concat(edgePts)); c.fillStyle = DKRED; c.fill();           // dark red outline pass
+    const inner = edgePts.map((p, i) => { const m = ptAt(i / N, 0); return [m[0] + (p[0] - m[0]) * 0.72, m[1] + (p[1] - m[1]) * 0.72]; });
+    const innerS = spinePts.map((p, i) => { const m = ptAt(i / N, 0); return [m[0] + (p[0] - m[0]) * 0.72, m[1] + (p[1] - m[1]) * 0.72]; });
+    poly(innerS.slice().reverse().concat(inner)); c.fillStyle = steel; c.fill();               // steel body
+    poly(innerS.slice().reverse().concat(midPts)); c.fillStyle = mx(steel, '#101018', 0.38); c.fill(); // spine shade
+    poly(midPts.slice().reverse().concat(inner)); c.fillStyle = mx(steel, '#ffffff', 0.22); c.fill(); // flat light
+    for (let i = 0; i < N; i++) { const a = inner[Math.min(i + 1, N)], z = inner[i]; cap(c, a[0], a[1], z[0], z[1], 0.45, edge); } // bright edge line
+    for (let i = 0; i < N; i++) { const a = midPts[i], z = midPts[Math.min(i + 1, N)]; cap(c, a[0], a[1], z[0], z[1], 0.35, 'rgba(240,246,255,0.55)'); }
+    if (blood > 0.05) for (let i = 0; i < N; i++) { if (i / N > 1 - blood * 0.8) { const a = ptAt(i / N, 0), z = ptAt(Math.min((i + 1) / N, 1), 0); cap(c, a[0], a[1], z[0], z[1], Math.max(0.6, wd * 0.8), '#7a0a12'); } }
   }
-  cap(c, s.bx + nx * 2.6, s.by + ny * 2.6, s.bx - nx * 2.6, s.by - ny * 2.6, 1, '#75602f'); rect(c, s.bx, s.by, 1, 1, '#fff0b8');
+  // tsuba guard: dark metal disc with dark red rim and pale glint
+  cap(c, s.bx + nx * 2.9, s.by + ny * 2.9, s.bx - nx * 2.9, s.by - ny * 2.9, 1.25, DKRED);
+  cap(c, s.bx + nx * 2.4, s.by + ny * 2.4, s.bx - nx * 2.4, s.by - ny * 2.4, 0.9, guard);
+  rect(c, s.bx, s.by, 1, 1, '#e8ecf2');
 }
 
 let layer, edge, layerCtx, edgeCtx;
@@ -2132,6 +2189,7 @@ const fresh = () => ({ settings: { master: 0.8, music: 0.5, sfx: 0.9, sens: 1.15
 function load() {
   const d = fresh();
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { Object.assign(d.settings, s.settings); Object.assign(d.look, s.look); Object.assign(d.stats, s.stats); d.run = s.run || null; d.tut = !!s.tut; } } catch { /* private mode or bad data */ }
+  if (d.look.sword == null) d.look.sword = ((d.look.blade || 0) * 25 + (d.look.shape || 0) * 7) % 100;
   return d;
 }
 function store(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage unavailable */ } }
