@@ -2249,7 +2249,14 @@ class UI {
     this.button('Play', 240, 168, 160, 34, go.play, true);
     this.button('Settings', 240, 210, 160, 34, go.settings);
     this.button('Quit', 240, 252, 160, 34, go.quit);
-    if (onlineCount !== null) this.label(onlineCount + ' ONLINE', 320, 296, 1.5, '#8fe08f');
+    if (onlineCount !== null) {
+      const s = onlineCount + ' ONLINE', size = 1.5, w = textWidth(s, size) + 18, x = 632 - w, y = 328;
+      this.box(x + 2, y + 2, w, 20, 'rgba(0,0,0,.45)');
+      this.box(x, y, w, 20, '#1c1826');
+      this.box(x, y, w, 2, '#4a4358'); this.box(x, y + 18, w, 2, INK);
+      this.box(x + 8, y + 8, 4, 4, '#8fe08f');
+      this.label(s, x + w - 8, y + 4, size, '#8fe08f', 'right');
+    }
   }
   slider(name, key, s, min, max, x, y, change) {
     this.label(name, x, y + 7, 1.5, PAPER, 'left');
