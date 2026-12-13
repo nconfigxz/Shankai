@@ -698,7 +698,7 @@ function clash(A, pa, B, pb, k0, c, world) {
 // continuous collision between all swept blades and bodies, symmetric for both fighters
 function resolve(world, prev) {
   const [A, B] = world.fighters, [pa, pb] = prev;
-  if (A.ghost || B.ghost || Math.abs(A.x - B.x) > 118) { A.inside = B.inside = false; return; }
+  if (Math.abs(A.x - B.x) > 118) { A.inside = B.inside = false; return; } // a fading fighter can still cut; being fading only blocks incoming hits
   let n = 1;
   for (const [f, p] of [[A, pa], [B, pb]]) {
     const tip = bladeAt(f, p, 0, tmp[0]);
@@ -709,7 +709,7 @@ function resolve(world, prev) {
   for (let i = 1; i <= n; i++) {
     const k = i / n;
     const sa = bladeAt(A, pa, k, {}), sb = bladeAt(B, pb, k, {});
-    if (A.canFight() && B.canFight()) {
+    if (A.canFight() && B.canFight() && !A.ghost && !B.ghost) {
       const c = touching(sa, sb);
       if (c.d < 1.8) {
         const k0 = (i - 1) / n;
@@ -724,6 +724,7 @@ function resolve(world, prev) {
     const hits = [];
     [[A, pa, B, pb, sa, 0], [B, pb, A, pa, sb, 1]].forEach(([att, p1, vic, p2, blade, idx]) => {
       if (!att.canFight() && !(att.deadAt === world.tick)) return;
+      if (vic.ghost) return;
       const h = findHit(att, p1, vic, p2, blade, k);
       if (h && !att.noCut && att.hot !== 0) { clear[idx] = false; if (!att.inside && att.hitCd <= 0) hits.push([att, vic, h]); }
     });
@@ -3194,7 +3195,9 @@ const Sk = {
       T['k' + side] = [l[0], l[1]]; T['f' + side] = [l[2], l[3]]; T['e' + side] = [a[0], a[1]]; T['h' + side] = [a[2], a[3]]; }
     for (const n of JOINTS) { if (f.lost.has(n) || !T[n]) continue; const j = f.joints[n], b = s.base[n]; j.x = j.px = lerp(c + (turned ? -b.x : b.x), T[n][0], w); j.y = j.py = lerp(b.y, T[n][1], w); }
     const sw = f.sword, H = f.holder;
-    if (H) { const h = f.joints['h' + H], ang = turned ? (f.face > 0 ? 0.25 : Math.PI - 0.25) : d > 0 ? K.a : Math.PI - K.a; sw.ang = sw.des = sw.ang + wrap(ang - sw.ang) * (turned ? 0.6 : w * 0.35); sw.av = 0; sw.prevStick = null; sw.rest = 0; placeBlade(sw, h.x, h.y); }
+    if (H) { const h = f.joints['h' + H];
+      if (f.ctl && hyp(f.ctl.sx, f.ctl.sy) > 0.22) placeBlade(sw, h.x, h.y); // right stick live during the step: a swing cuts as you pass
+      else { const ang = turned ? (f.face > 0 ? 0.25 : Math.PI - 0.25) : d > 0 ? K.a : Math.PI - K.a; sw.ang = sw.des = sw.ang + wrap(ang - sw.ang) * (turned ? 0.6 : w * 0.35); sw.av = 0; sw.prevStick = null; sw.rest = 0; placeBlade(sw, h.x, h.y); } }
     if (f.go) s.trail.push({ j: JOINTS.filter(n => !f.lost.has(n)).reduce((o, n) => (o[n] = [f.joints[n].x, f.joints[n].y], o), {}), s: H ? [sw.hx, sw.hy, sw.tx, sw.ty] : null });
     if (s.trail.length > 12) s.trail.shift();
     if (f === match.fighters[0] && match.fighters[0] && this.s[0]) this.s[0].idle = true; // never move the held touch stick; keep aim
