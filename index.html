@@ -2435,7 +2435,7 @@ class Input {
         else { role = p.x < el.width / 2 ? 'L' : 'R'; } // fixed stick positions: origin stays at the layout home, never follows the thumb
       }
       const D = this.layout && this.layout.D;
-      if (this.active && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
+      if (this.active && !TUT && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
       else if (this.filter && role !== 'ui') role = this.filter(p, role);
       this.ptr.set(e.pointerId, { role, x: p.x, y: p.y, sx: p.x, sy: p.y });
       try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
@@ -2456,6 +2456,12 @@ class Input {
     this.home = { L: { x: L.x, y: L.y }, R: { x: R.x, y: R.y } };
     this.layout = { L, R, P, D: { x: R.x, y: y - r * 3.75, r: r * 0.55 }, pause: { x: w / 2, y: 18 * dpr + safe.t, r: 12 * dpr } };
     const pz = this.layout.pause; this.layout.fs = { x: pz.x + pz.r * 3.4, y: pz.y, r: pz.r };
+  }
+  recenterR() {
+    for (const q of this.ptr.values()) {
+      if (q.role === 'R') this.layout.R = { x: q.x, y: q.y, r: this.layout.R.r };
+      if (q.role === 'M') { q.sx = q.x; q.sy = q.y; }
+    }
   }
   // one controller sample per simulation tick
   sample() {
@@ -3070,6 +3076,7 @@ const Sk = {
     const w = eio(clamp(u / 0.3, 0, 1)) * (1 - eio(clamp((u - 0.62) / 0.38, 0, 1)));      // slow in, slow out
     f.x = lerp(s.x0, s.x1, eio(clamp((u - 0.08) / 0.78, 0, 1))); f.vx = 0; f.ghost = u < 0.7;
     if (u > 0.6 && s.type !== 'sway') f.face = Math.sign(match.fighters[f === match.fighters[0] ? 1 : 0].x - f.x) || f.face;
+    const turned = f.face !== s.face;
     const G = GROUND, c = f.x;
     // one restrained key pose each, written facing the foe: hip height, neck offset, feet, hands, blade
     const K = { through: { h: 19, n: [6, -13], fF: [12, -2], fB: [-13, -2], hF: [-2, 10], hB: [-7, 8], a: 2.75 },
@@ -3079,11 +3086,12 @@ const Sk = {
     const T = { hip: [hx, hy], neck: [nx, ny], head: [nx + d * K.n[0] * 0.25, ny - 6] };
     for (const side of ['F', 'B']) { const ft = K['f' + side], l = ik(hx, hy, c + d * ft[0], G + ft[1], 13, 13, -d), h = K['h' + side], a = ik(nx, ny, nx + d * h[0], ny + h[1], 10, 10, d);
       T['k' + side] = [l[0], l[1]]; T['f' + side] = [l[2], l[3]]; T['e' + side] = [a[0], a[1]]; T['h' + side] = [a[2], a[3]]; }
-    for (const n of JOINTS) { if (f.lost.has(n) || !T[n]) continue; const j = f.joints[n], b = s.base[n]; j.x = j.px = lerp(c + b.x, T[n][0], w); j.y = j.py = lerp(b.y, T[n][1], w); }
+    for (const n of JOINTS) { if (f.lost.has(n) || !T[n]) continue; const j = f.joints[n], b = s.base[n]; j.x = j.px = lerp(c + (turned ? -b.x : b.x), T[n][0], w); j.y = j.py = lerp(b.y, T[n][1], w); }
     const sw = f.sword, H = f.holder;
-    if (H) { const h = f.joints['h' + H], ang = d > 0 ? K.a : Math.PI - K.a; sw.ang = sw.des = sw.ang + wrap(ang - sw.ang) * w * 0.35; sw.av = 0; sw.prevStick = null; sw.rest = 0; placeBlade(sw, h.x, h.y); }
+    if (H) { const h = f.joints['h' + H], ang = turned ? (f.face > 0 ? 0.25 : Math.PI - 0.25) : d > 0 ? K.a : Math.PI - K.a; sw.ang = sw.des = sw.ang + wrap(ang - sw.ang) * (turned ? 0.6 : w * 0.35); sw.av = 0; sw.prevStick = null; sw.rest = 0; placeBlade(sw, h.x, h.y); }
     if (f.go) s.trail.push({ j: JOINTS.filter(n => !f.lost.has(n)).reduce((o, n) => (o[n] = [f.joints[n].x, f.joints[n].y], o), {}), s: H ? [sw.hx, sw.hy, sw.tx, sw.ty] : null });
     if (s.trail.length > 12) s.trail.shift();
+    if (turned && !s.reset && f === match.fighters[0]) { s.reset = true; input.recenterR(); }
     if (u >= 1) { st.step = null; f.dodging = f.ghost = false; }
   },
   drawSteps(c) {      // afterimages
