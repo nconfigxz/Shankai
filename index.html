@@ -2540,18 +2540,22 @@ class Input {
       const D = this.layout && this.layout.D;
       if (this.active && (!TUT || TUT.step?.dodge) && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
       else if (this.filter && role !== 'ui') role = this.filter(p, role);
+      if ((role === 'L' || role === 'R') && [...this.ptr.values()].some(q => q.role === role)) role = 'done'; // one finger per stick: extra touches never steal a held stick
       this.ptr.set(e.pointerId, { role, x: p.x, y: p.y, sx: p.x, sy: p.y });
       try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     });
-    el.addEventListener('pointermove', e => { const q = this.ptr.get(e.pointerId); if (q) Object.assign(q, pos(e)); });
+    el.addEventListener('pointermove', e => { const q = this.ptr.get(e.pointerId); if (q) { e.preventDefault(); Object.assign(q, pos(e)); } });
     const up = e => { const q = this.ptr.get(e.pointerId); if (!q) return; this.ptr.delete(e.pointerId); if ((q.role === 'L' || q.role === 'R') && this.home) { this.layout[q.role].x = this.home[q.role].x; this.layout[q.role].y = this.home[q.role].y; } if (q.role === 'ui' && e.type === 'pointerup') { const p = pos(e); this.onTap?.(p.x, p.y); } };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', e => { if (!this.ptr.has(e.pointerId)) return; try { el.setPointerCapture(e.pointerId); } catch { this.ptr.delete(e.pointerId); } }); // capture lost while finger still down (3rd finger on some phones): take it back, stick stays live
+    for (const tt of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) el.addEventListener(tt, e => e.preventDefault(), { passive: false }); // no scroll/zoom/pull-refresh stealing touches
+    document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('gestureend', e => e.preventDefault()); // iOS pinch gesture must not cancel held sticks
     el.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('keydown', e => { if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); this.keys.add(e.code); if (e.code === 'Space' || e.code === 'KeyK') this.parryLatch = 8; if (e.code === 'KeyL' && !e.repeat) this.dodgeLatch = true; this.onDown?.(); });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); });
   }
-  place(w, h, dpr, safe) {
+  place(w, h, dpr, safe) { const _o = this.layout; // old homes, to shift held fingers if layout changes mid-hold
     const s = this.s, r = Math.min(clamp(Math.min(w, h) * 0.13, 34 * dpr, 70 * dpr) * s.size, w / 9.2);   // sticks never overlap on narrow screens
     const y = h - r * 1.95 - safe.b + s.offY * r, xl = r * 3.3 + safe.l + s.offX * r, xr = w - r * 3.3 - safe.r - s.offX * r;
     const L = { x: s.swap ? xr : xl, y, r }, R = { x: s.swap ? xl : xr, y, r };
@@ -2559,6 +2563,7 @@ class Input {
     this.home = { L: { x: L.x, y: L.y }, R: { x: R.x, y: R.y } };
     this.layout = { L, R, P, D: { x: R.x, y: y - r * 3.75, r: r * 0.55 }, pause: { x: w / 2, y: 18 * dpr + safe.t, r: 12 * dpr } };
     const pz = this.layout.pause; this.layout.fs = { x: pz.x + pz.r * 3.4, y: pz.y, r: pz.r };
+    if (_o) for (const q of this.ptr.values()) if (q.role === 'L' || q.role === 'R') { q.x += this.layout[q.role].x - _o[q.role].x; q.y += this.layout[q.role].y - _o[q.role].y; }
   }
   recenterR() {
     for (const q of this.ptr.values()) {
