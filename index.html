@@ -692,7 +692,7 @@ function clash(A, pa, B, pb, k0, c, world) {
 // continuous collision between all swept blades and bodies, symmetric for both fighters
 function resolve(world, prev) {
   const [A, B] = world.fighters, [pa, pb] = prev;
-  if (Math.abs(A.x - B.x) > 118) { A.inside = B.inside = false; return; }
+  if (A.ghost || B.ghost || Math.abs(A.x - B.x) > 118) { A.inside = B.inside = false; return; }
   let n = 1;
   for (const [f, p] of [[A, pa], [B, pb]]) {
     const tip = bladeAt(f, p, 0, tmp[0]);
@@ -764,7 +764,7 @@ function step(world, controls) {
   const prev = [snapshot(A), snapshot(B)];
   world.fighters.forEach((f, i) => { if (f.go === false) return; Object.assign(f.ctl, controls[i]); f.update(world.fighters[1 - i], world.events, aims[i]); });
   const gap = B.x - A.x;
-  if (A.alive && B.alive && A.mode !== 'down' && B.mode !== 'down' && Math.abs(gap) < 15) {
+  if (A.alive && B.alive && A.mode !== 'down' && B.mode !== 'down' && !A.dodging && !B.dodging && Math.abs(gap) < 15) {
     const push = (15 - Math.abs(gap)) / 2 * (Math.sign(gap) || 1);
     A.x = clamp(A.x - push, 20, W - 20); B.x = clamp(B.x + push, 20, W - 20);
   }
@@ -2422,7 +2422,7 @@ class Input {
   constructor(el, settings) {
     this.s = settings; this.keys = new Set(); this.ptr = new Map(); this.kx = 0;
     this.L = { x: 0, y: 0 }; this.R = { x: 0, y: 0 }; this.parry = false; this.parryLatch = 0; this.active = false;
-    this.onTap = null; this.onDown = null;
+    this.onTap = null; this.onDown = null; this.dodgeLatch = false;
     const pos = e => { const r = el.getBoundingClientRect(), k = el.width / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
     el.addEventListener('pointerdown', e => {
       e.preventDefault(); this.onDown?.();
@@ -2434,7 +2434,9 @@ class Input {
         else if (e.pointerType === 'mouse') role = 'M';
         else { role = p.x < el.width / 2 ? 'L' : 'R'; } // fixed stick positions: origin stays at the layout home, never follows the thumb
       }
-      if (this.filter && role !== 'ui') role = this.filter(p, role);
+      const D = this.layout && this.layout.D;
+      if (this.active && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
+      else if (this.filter && role !== 'ui') role = this.filter(p, role);
       this.ptr.set(e.pointerId, { role, x: p.x, y: p.y, sx: p.x, sy: p.y });
       try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     });
@@ -2442,7 +2444,7 @@ class Input {
     const up = e => { const q = this.ptr.get(e.pointerId); if (!q) return; this.ptr.delete(e.pointerId); if ((q.role === 'L' || q.role === 'R') && this.home) { this.layout[q.role].x = this.home[q.role].x; this.layout[q.role].y = this.home[q.role].y; } if (q.role === 'ui' && e.type === 'pointerup') { const p = pos(e); this.onTap?.(p.x, p.y); } };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('contextmenu', e => e.preventDefault());
-    addEventListener('keydown', e => { if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); this.keys.add(e.code); if (e.code === 'Space' || e.code === 'KeyK') this.parryLatch = 8; this.onDown?.(); });
+    addEventListener('keydown', e => { if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); this.keys.add(e.code); if (e.code === 'Space' || e.code === 'KeyK') this.parryLatch = 8; if (e.code === 'KeyL' && !e.repeat) this.dodgeLatch = true; this.onDown?.(); });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); });
   }
@@ -2452,7 +2454,7 @@ class Input {
     const L = { x: s.swap ? xr : xl, y, r }, R = { x: s.swap ? xl : xr, y, r };
     const P = { x: R.x + (s.swap ? 1 : -1) * r * 0.45, y: y - r * 1.85, r: r * 0.55 };
     this.home = { L: { x: L.x, y: L.y }, R: { x: R.x, y: R.y } };
-    this.layout = { L, R, P, pause: { x: w / 2, y: 18 * dpr + safe.t, r: 12 * dpr } };
+    this.layout = { L, R, P, D: { x: R.x, y: y - r * 3.75, r: r * 0.55 }, pause: { x: w / 2, y: 18 * dpr + safe.t, r: 12 * dpr } };
     const pz = this.layout.pause; this.layout.fs = { x: pz.x + pz.r * 3.4, y: pz.y, r: pz.r };
   }
   // one controller sample per simulation tick
@@ -2474,7 +2476,8 @@ class Input {
     }
     if (this.parryLatch > 0) { this.parryLatch--; parry = true; }
     this.L = L; this.R = R; this.parry = parry || k.has('Space') || k.has('KeyK');
-    return { mx: L.x, my: L.y, sx: R.x, sy: R.y, parry: this.parry, far };
+    const dodge = this.dodgeLatch; this.dodgeLatch = false;
+    return { mx: L.x, my: L.y, sx: R.x, sy: R.y, parry: this.parry, far, dodge };
   }
 }
 
@@ -2794,6 +2797,7 @@ function drawWorld() {
     shadows.draw(wx, TUT && TUT.solo ? [match.fighters[0]] : match.fighters, env.env.time === 'dusk' ? 0.7 : env.env.time === 'dawn' ? -0.7 : 0.25);
     wx.hd = RS; for (const d of match.debris) drawDebris(wx, d, d.owner.look); wx.hd = 0;
     const order = match.fighters[0].alive ? [1, 0] : [0, 1];
+    Sk.drawSteps(wx);
     for (const i of order) if (!(i && TUT && TUT.solo)) drawFighter(wx, match.fighters[i], match.fighters[i].look, env.wind);
     gore.draw(wx); Sk.drawWorld(wx);
     for (const tg of dmgTags) { if (tg.life > 0.25 || Math.floor(clock * 9) % 2 === 0) text(wx, tg.lab, tg.x, tg.y - 6, 1, tg.col); }
@@ -2827,6 +2831,9 @@ function drawControls() {
   vx.globalAlpha = a;
   for (const [o, v] of (Sk.cut ? [[g.R, input.R]] : [[g.L, input.L], [g.R, input.R]].filter(([o]) => !TUT || TUT.shows(o === g.L ? 'L' : 'R')))) { disc(o, o.r, 'rgba(10,8,16,.4)', '#e9e2d0'); disc({ x: o.x + v.x * o.r * 0.7, y: o.y + v.y * o.r * 0.7 }, o.r * 0.36, '#e9e2d0', '#c3202c'); }
   if (Sk.cut) { vx.globalAlpha = 1; return; }
+  if (!TUT && g.D) { const d = g.D, u = d.r / 6; disc(d, d.r, 'rgba(10,8,16,.55)', '#7fe0ff'); vx.fillStyle = '#dff6ff';      // dodge button: two chevrons and speed lines
+    for (let i = -3; i <= 3; i++) for (const ox of [-1, 2.2]) vx.fillRect(d.x + (ox + 1.6 - Math.abs(i) * 0.7) * u, d.y + (i - 0.5) * u, u * 1.3, u);
+    vx.fillRect(d.x - 4.2 * u, d.y - 1.5 * u, 2.2 * u, u * 0.7); vx.fillRect(d.x - 4.6 * u, d.y + u, 2.6 * u, u * 0.7); }
   vx.fillStyle = '#e9e2d0';
   const q = g.pause; if (!TUT) vx.fillRect(q.x - q.r * 0.55, q.y - q.r * 0.6, q.r * 0.35, q.r * 1.2); if (!TUT) vx.fillRect(q.x + q.r * 0.2, q.y - q.r * 0.6, q.r * 0.35, q.r * 1.2);
   if (!isFs && g.fs) { const f = g.fs, kk = Math.max(2, f.r / 7); vx.fillStyle = '#e9e2d0'; for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const cx2 = f.x + sx * f.r * 0.62, cy2 = f.y + sy * f.r * 0.62; vx.fillRect(Math.min(cx2, cx2 - sx * f.r * 0.5), cy2 - kk / 2, f.r * 0.5, kk); vx.fillRect(cx2 - kk / 2, Math.min(cy2, cy2 - sy * f.r * 0.5), kk, f.r * 0.5); } }
@@ -2925,9 +2932,10 @@ const Sk = {
   ctl(pc, ai, E, P) {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return [pc, ai.control(E, P)]; }
     this.think(pc, ai, E, P); this.pre();
-    if (this.cut) this.ec = NEUTRAL; else if (E.go) this.ec = ai.control(E, P);
+    const bot = () => this.s[1].step ? (ai.control(E, P), NEUTRAL) : ai.control(E, P);
+    if (this.cut || this.s[1].step) this.ec = NEUTRAL; else if (E.go) this.ec = bot();
     if (this.s[1].aim) this.ec = { ...this.ec, sx: 0, sy: 0, parry: false };
-    return [this.cut ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0 } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
+    return [this.cut || this.s[0].step ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0 } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
   },
   pre() {
     const z = this.zone;
@@ -2939,6 +2947,9 @@ const Sk = {
   },
   think(pc, ai, E, P) {
     const [a, b] = this.s; for (const st of this.s) { st.cd -= DT; st.chgCd -= DT; }
+    if (!this.cut && pc.dodge && !TUT) this.dodge(0, pc.mx, pc.my);
+    if (!this.cut && !TRAIN) this.botDodge(ai, E, P);
+    if (b.step) { b.chg = 0; b.ai = b.aim = null; }
     if (this.cut) { a.chg = b.chg = 0; b.ai = b.aim = null; a.sel = null; a.hold = 0; a.dwell = 0; return; }
     // player: pushing the right stick to its rim and dwelling reveals the ring; aiming at a slot fills its timer
     const m = hyp(pc.sx, pc.sy), ang = Math.atan2(pc.sy, pc.sx);
@@ -2955,6 +2966,7 @@ const Sk = {
     else { if (a.chg > 0) { if (a.chg >= SK.chgMin && P.alive && P.mode === 'stand') this.fire(0, a.chg); a.chg = 0; }
       if (sel && a.armed) { a.hold += DT; if (a.hold >= this.need(0, sel)) { this.cast(0, sel); a.hold = 0; a.armed = false; } } else a.hold = Math.max(0, a.hold - DT * 0.6); }
     // enemy AI uses the same skills through the same entry points
+    if (b.step) return;
     const k = 0.5 + 0.5 * (ai.skill || 0.5), dist = Math.abs(P.x - E.x), R = Math.random;
     if (b.ai) { const rushIn = P.dashT > 0 && (E.x - P.x) * P.face > 0 && dist < 135, swingIn = Math.abs(P.sword.av) > 7 && dist < 85;
       if (!E.alive || E.mode !== 'stand' || !P.alive) { b.ai = null; b.chg = 0; }
@@ -3016,6 +3028,71 @@ const Sk = {
     } else if (this.slice(foe, x0, y0, x1, y1, lerp(SK.chgSpeed[0], SK.chgSpeed[1], p))) { gore.stop = Math.max(gore.stop, 0.08); foe.vx += d * 20 * (0.5 + p); lineBlast(match, foe, { x0, y0, x1, y1 }, 120 + 140 * p); }
     this.iai.push({ x0, y0: y + 10, x1, y1: y - 10, age: 0 });
   },
+  // ── Flash Step: a skeletal dodge. The left stick picks the move at the moment of the press.
+  dodge(i, mx, my) {
+    const st = this.s[i], f = match.fighters[i], foe = match.fighters[1 - i];
+    if (!st || st.step || !f.alive || f.mode !== 'stand' || f.legs() < 2 || st.chg > 0 || st.draw > 0) return false;
+    const to = Math.sign(foe.x - f.x) || f.face, gap = Math.abs(foe.x - f.x), x0 = f.x;
+    const type = my > 0.5 ? 'low' : my < -0.5 ? 'leap' : mx * to > 0.35 ? 'through' : mx * to < -0.35 ? 'back' : 'sway';
+    const dir = type === 'back' || type === 'sway' ? -to : to;
+    const move = { through: gap + 36, leap: gap + 34, low: Math.abs(mx) > 0.35 && mx * to < 0 ? -30 : 34, back: 52, sway: 8 }[type];
+    const x1 = clamp(x0 + dir * Math.abs(move) * (move < 0 ? -1 : 1), 20, W - 20);
+    const base = {}; for (const n of JOINTS) { const j = f.joints[n]; base[n] = { x: j.x - x0, y: j.y }; }
+    st.step = { type, t: 0, dur: { through: 0.34, leap: 0.5, low: 0.4, back: 0.42, sway: 0.3 }[type], x0, x1, face: f.face, to, base, trail: [] };
+    f.dodging = f.ghost = true; audio.play('slotTick', x0, 0.8); return true;
+  },
+  botDodge(ai, E, P) {
+    const b = this.s[1]; b.dgap = Math.max(0, (b.dgap || 0) - DT);
+    const dist = Math.abs(P.x - E.x), swing = Math.abs(P.sword.av) > 7 && dist < 72, rush = P.dashT > 0 && dist < 100, wave = this.waves.some(w => w.o === 0 && Math.abs(w.x - E.x) < 60);
+    const threat = swing || rush || wave, fresh = threat && !b.threat; b.threat = threat;
+    if (!fresh || b.dgap > 0 || b.step || !E.alive || !P.alive || Math.random() > 0.15 + 0.35 * (ai.skill || 0.5)) return;
+    const to = Math.sign(P.x - E.x) || E.face, cornered = (to > 0 ? E.x - 20 : W - 20 - E.x) < 55;
+    const high = P.sword.ty < P.joints.neck.y, r = Math.random();
+    const mx = cornered || rush ? to : wave ? 0 : r < 0.3 ? -to : r < 0.55 ? to : 0;
+    const my = wave ? -1 : swing && high && r < 0.6 ? 1 : swing && !high && r > 0.5 ? -1 : 0;
+    if (this.dodge(1, mx, my)) { ai.plan = null; ai.act = null; ai.dq = null; ai.wait = 0.12; b.dgap = 1.3 + Math.random() * 1.5; }   // then strike back
+  },
+  stepPose(f, st) {
+    const s = st.step;
+    if (!f.alive || f.mode !== 'stand' || this.cut) { st.step = null; f.dodging = f.ghost = false; return; }
+    if (f.go) s.t += DT;
+    const u = clamp(s.t / s.dur, 0, 1), d = s.to, e = 1 - Math.pow(1 - u, 3);
+    const w = eio(clamp(u / 0.18, 0, 1)) * (1 - eio(clamp((u - 0.74) / 0.26, 0, 1)));      // blend into the pose and back out
+    f.x = lerp(s.x0, s.x1, s.type === 'leap' || s.type === 'back' ? eio(u) : e); f.vx = 0; f.ghost = u < 0.7;
+    if (u > 0.55 && (s.type === 'through' || s.type === 'leap' || s.type === 'low')) f.face = Math.sign(match.fighters[f === match.fighters[0] ? 1 : 0].x - f.x) || f.face;
+    const G = GROUND, c = f.x, m = s.type === 'back' || s.type === 'sway' ? d : d;
+    // key pose, written facing the foe: hip height, lean of the neck, feet, hands
+    const K = { through: { h: 17, n: [11, -10], fF: [17, -2], fB: [-17, -3], hF: [-8, 8], hB: [-11, 4], a: 2.95 },
+      low: { h: 8, n: [-9, -9], fF: [20, -2], fB: [-8, -2], hF: [9, 1], hB: [-12, 8], a: -0.15 },
+      leap: { h: 30, n: [6, -12], fF: [8, -20], fB: [-4, -18], hF: [9, 6], hB: [6, 9], a: 0.7 },
+      back: { h: 27, n: [-3, -13], fF: [9, -18], fB: [1, -15], hF: [10, 3], hB: [7, 6], a: -0.5 },
+      sway: { h: 21, n: [-11, -9], fF: [11, -2], fB: [-9, -2], hF: [6, -3], hB: [-10, 5], a: -1.25 } }[s.type];
+    const arc = s.type === 'leap' ? Math.sin(Math.PI * u) * 34 : s.type === 'back' ? Math.sin(Math.PI * u) * 22 : 0;
+    const hx = c, hy = G - K.h, nx = hx + d * K.n[0], ny = hy + K.n[1];
+    const T = { hip: [hx, hy], neck: [nx, ny], head: [nx + d * K.n[0] * 0.2, ny - 6] };
+    for (const side of ['F', 'B']) { const ft = K['f' + side], l = ik(hx, hy, c + d * ft[0], G + ft[1], 13, 13, -d), h = K['h' + side], a = ik(nx, ny, nx + d * h[0], ny + h[1], 10, 10, d);
+      T['k' + side] = [l[0], l[1]]; T['f' + side] = [l[2], l[3]]; T['e' + side] = [a[0], a[1]]; T['h' + side] = [a[2], a[3]]; }
+    const spin = s.type === 'leap' ? d * 2 * Math.PI * eio(clamp((u - 0.12) / 0.7, 0, 1)) : s.type === 'back' ? -d * 2 * Math.PI * eio(clamp((u - 0.12) / 0.7, 0, 1)) : 0;
+    const cy = hy - 6, cs = Math.cos(spin), sn = Math.sin(spin);
+    for (const n of JOINTS) { if (f.lost.has(n) || !T[n]) continue; const j = f.joints[n], b = s.base[n];
+      let x = lerp(c + b.x, T[n][0], w), y = lerp(b.y, T[n][1], w);
+      if (spin) { const dx = x - c, dy = y - cy; x = c + dx * cs - dy * sn; y = cy + dx * sn + dy * cs; }
+      j.x = j.px = x; j.y = j.py = y - arc; }
+    const sw = f.sword, H = f.holder;
+    if (H) { const h = f.joints['h' + H], ang = (d > 0 ? K.a : Math.PI - K.a) + spin; sw.ang = sw.des = sw.ang + wrap(ang - sw.ang) * Math.max(0.25, w); sw.av = 0; sw.prevStick = null; sw.rest = 0; placeBlade(sw, h.x, h.y); }
+    if (f.go) s.trail.push({ j: JOINTS.filter(n => !f.lost.has(n)).reduce((o, n) => (o[n] = [f.joints[n].x, f.joints[n].y], o), {}), s: H ? [sw.hx, sw.hy, sw.tx, sw.ty] : null });
+    if (s.trail.length > 12) s.trail.shift();
+    if (Math.random() < 0.6 && !arc) gore.emit('spark', c - d * 4, G - 2, -d * 40, -Math.random() * 30, 0.25, '#cfeeff');
+    if (u >= 1) { st.step = null; f.dodging = f.ghost = false; }
+  },
+  drawSteps(c) {      // afterimages
+    const bones = [['head', 'neck'], ['neck', 'hip'], ['hip', 'kF'], ['kF', 'fF'], ['hip', 'kB'], ['kB', 'fB'], ['neck', 'eF'], ['eF', 'hF'], ['neck', 'eB'], ['eB', 'hB']];
+    for (const st of this.s) { const s = st.step; if (!s) continue; c.save(); c.lineCap = 'round';
+      for (let i = s.trail.length - 4; i >= 0; i -= 3) { const p = s.trail[i]; c.globalAlpha = 0.1 + 0.3 * i / s.trail.length; c.strokeStyle = '#8fdcff'; c.lineWidth = 4; c.beginPath();
+        for (const [a, b] of bones) if (p.j[a] && p.j[b]) { c.moveTo(p.j[a][0], p.j[a][1]); c.lineTo(p.j[b][0], p.j[b][1]); } c.stroke();
+        if (p.s) { c.lineWidth = 1; c.strokeStyle = '#ffffff'; c.beginPath(); c.moveTo(p.s[0], p.s[1]); c.lineTo(p.s[2], p.s[3]); c.stroke(); } }
+      c.restore(); }
+  },
   iaiPose(f, st) {   // hold: low stance, blade in the saya at the left hip, hand on hilt. release: horizontal draw-cut, then hold the finish
     if (!(st.chg > 0)) st.draw -= DT;
     if (!f.alive || f.mode !== 'stand' || !f.holder) { st.draw = 0; return; }
@@ -3036,13 +3113,13 @@ const Sk = {
   post(ev) {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return; }
     this.zones.forEach((z, i) => { if (z && (z.t += DT) >= SK.zoneDur) { this.zones[i] = null; if (!this.zone) { this.wacc = 1; match.dgo = true; } audio.play('zoneOff', W / 2, 0.8); } });
-    for (let i = 0; i < 2; i++) { const st = this.s[i], f = match.fighters[i]; if (st.release != null) { const rp = st.release; st.release = null; this.slashNow(i, rp); } f.sword.sheath = f.sword.pose = false; if (st.chg > 0 || st.draw > 0) this.iaiPose(f, st); if (st.chg > 0 && f.alive && Math.random() < 0.4 * st.chg / SK.chgMax) gore.emit('spark', lerp(f.sword.bx, f.sword.tx, Math.random()), lerp(f.sword.by, f.sword.ty, Math.random()), (Math.random() - 0.5) * 60, -30 - Math.random() * 50, 0.3, '#ffffff'); }
+    for (let i = 0; i < 2; i++) { const st = this.s[i], f = match.fighters[i]; if (st.release != null) { const rp = st.release; st.release = null; this.slashNow(i, rp); } f.sword.sheath = f.sword.pose = false; if (st.chg > 0 || st.draw > 0) this.iaiPose(f, st); if (st.step) this.stepPose(f, st); else f.dodging = f.ghost = false; if (st.chg > 0 && f.alive && Math.random() < 0.4 * st.chg / SK.chgMax) gore.emit('spark', lerp(f.sword.bx, f.sword.tx, Math.random()), lerp(f.sword.by, f.sword.ty, Math.random()), (Math.random() - 0.5) * 60, -30 - Math.random() * 50, 0.3, '#ffffff'); }
     for (const w of this.waves) {
       const foe = match.fighters[1 - w.o], dx = w.d * SK.waveV * DT; w.x += dx; w.left -= Math.abs(dx); w.age += DT;
       if (Math.random() < 0.5) gore.emit('spark', w.x, w.y + (Math.random() - 0.5) * w.h * 2, -w.d * 30, (Math.random() - 0.5) * 40, 0.25, '#9fefff');
-      if (foe.alive && foe.holder) { const s = foe.sword, q = segSeg(w.x, w.y - w.h, w.x, w.y + w.h, s.bx, s.by, s.tx, s.ty);
+      if (foe.alive && !foe.ghost && foe.holder) { const s = foe.sword, q = segSeg(w.x, w.y - w.h, w.x, w.y + w.h, s.bx, s.by, s.tx, s.ty);
         if (q.d < 3) { const par = foe.parryT > 0; ev.push({ type: 'clash', x: w.x, y: w.y, speed: 500 * (0.4 + 0.6 * w.p), parried: par, who: foe }); if (par) foe.sword.av *= 0.4; else foe.recoilT = Math.max(foe.recoilT, 0.12); w.dead = 1; continue; } }
-      if (foe.alive && foe.mode !== 'down' && Math.abs(w.x - foe.x) < 9 && !(foe.crouch > 0.7 && w.h < 22)) {
+      if (foe.alive && !foe.ghost && foe.mode !== 'down' && Math.abs(w.x - foe.x) < 9 && !(foe.crouch > 0.7 && w.h < 22)) {
         const spd = lerp(SK.chgSpeed[0], SK.chgSpeed[1], w.p), hit = { region: 'torso', cap: ['neck', 'hip'], t: 0.5, u: 0.5, x: w.x, y: w.y, vx: w.d * spd, vy: 0, speed: spd };
         foe.injure('torso', spd, hit, match); foe.vx += w.d * 12 * (0.5 + w.p); foe.balance -= 18 + 30 * w.p; if (foe.alive && foe.balance <= 0) foe.knockdown(hit.vx * 0.3, 0, ev); w.dead = 1; continue;
       }
