@@ -2813,7 +2813,7 @@ function trainTick(events) {
   const P = match.fighters[0], E = match.fighters[1];
   if (TRAIN.wasAlive && !E.alive) TRAIN.kills++;
   TRAIN.wasAlive = E.alive;
-  if (!E.alive || E.lost.size > 1) TRAIN.gone += DT; else if (Math.abs(E.x - P.x) > 130) TRAIN.gone += DT * 2; else TRAIN.gone = 0;
+  if (!E.alive || E.lost.size > 1) TRAIN.gone += DT; else TRAIN.gone = 0;
   if (TRAIN.gone > 1.6 && !Sk.cut) trainSpawn();
 }
 const actions = {
@@ -3060,8 +3060,8 @@ const Sk = {
     if (!this.cut && pc.dodge && !TUT) this.dodge(0, pc.mx, pc.my);
     { const me = match.fighters[0], it = match.fighters[1];
       if (me.noCut && !a.step) { const push = hyp(pc.sx, pc.sy); if (push < 0.25) a.idle = true; else if (a.idle) me.noCut = false; }
-      if (it.noCut && !b.step && (b.calm += DT) > 0.35) it.noCut = false; }
-    if (!this.cut && !TRAIN) this.botDodge(ai, E, P);
+      if (it.noCut && !b.step && (b.calm += DT) > 0.12) it.noCut = false; }
+    if (!this.cut && !TRAIN && !TUT && ai.skill > 0) this.botDodge(ai, E, P);
     if (b.step) { b.chg = 0; b.ai = b.aim = null; }
     if (this.cut) { a.chg = b.chg = 0; b.ai = b.aim = null; a.sel = null; a.hold = 0; a.dwell = 0; return; }
     // player: pushing the right stick to its rim and dwelling reveals the ring; aiming at a slot fills its timer
@@ -3079,7 +3079,7 @@ const Sk = {
     else { if (a.chg > 0) { if (a.chg >= SK.chgMin && P.alive && P.mode === 'stand') this.fire(0, a.chg); a.chg = 0; }
       if (sel && a.armed) { a.hold += DT; if (a.hold >= this.need(0, sel)) { this.cast(0, sel); a.hold = 0; a.armed = false; } } else a.hold = Math.max(0, a.hold - DT * 0.6); }
     // enemy AI uses the same skills through the same entry points
-    if (b.step) return;
+    if (b.step || TUT || TRAIN || !(ai.skill > 0)) return;
     const k = 0.5 + 0.5 * (ai.skill || 0.5), dist = Math.abs(P.x - E.x), R = Math.random;
     if (b.ai) { const rushIn = P.dashT > 0 && (E.x - P.x) * P.face > 0 && dist < 135, swingIn = Math.abs(P.sword.av) > 7 && dist < 85;
       if (!E.alive || E.mode !== 'stand' || !P.alive) { b.ai = null; b.chg = 0; }
@@ -3161,14 +3161,17 @@ const Sk = {
   botDodge(ai, E, P) {
     const b = this.s[1]; b.dgap = Math.max(0, (b.dgap || 0) - DT);
     const dist = Math.abs(P.x - E.x), swing = Math.abs(P.sword.av) > 7 && dist < 80, rush = P.dashT > 0 && dist < 100, wave = this.waves.some(w => w.o === 0 && Math.abs(w.x - E.x) < 60);
-    const threat = swing || rush || wave, fresh = threat && !b.threat; b.threat = threat;
+    if (b.counter && !b.step) { b.counter = false;
+      if (dist < 82 && E.alive && P.alive && E.mode === 'stand' && E.holder) { ai.cut(P.crouch > 0.5 ? 'low' : ['mid', 'thrust', 'high', 'diag'][Math.random() * 4 | 0], false); } }
+    const casting = (this.s[0].chg > 0.25 || !!this.s[0].sel) && dist <= 80;
+    const threat = swing || rush || wave || casting, fresh = threat && !b.threat; b.threat = threat;
     const slip = !threat && dist < 70 && Math.random() < DT * 0.6;
     if (!(fresh || slip) || b.dgap > 0 || b.step || !E.alive || !P.alive || (fresh && Math.random() > 0.45 + 0.4 * (ai.skill || 0.5))) return;
     const to = Math.sign(P.x - E.x) || E.face, cornered = (to > 0 ? E.x - 20 : W - 20 - E.x) < 55;
     const high = P.sword.ty < P.joints.neck.y, r = Math.random();
-    const mx = slip || cornered || rush || wave ? to : r < 0.3 ? -to : r < 0.6 ? to : 0;
+    const mx = slip || cornered || rush || wave || casting ? to : r < 0.3 ? -to : r < 0.6 ? to : 0;
     const my = swing && high && r < 0.6 ? 1 : 0;
-    if (this.dodge(1, mx, my)) { ai.plan = null; ai.act = null; ai.dq = null; ai.wait = 0.12; b.dgap = 0.9 + Math.random(); }   // then strike back
+    if (this.dodge(1, mx, my)) { ai.plan = null; ai.act = null; ai.dq = null; ai.wait = 0.12; b.counter = Math.random() < 0.4 + 0.55 * (ai.skill || 0.5); b.dgap = 0.9 + Math.random(); }   // then strike back
   },
   stepPose(f, st) {
     const s = st.step;
