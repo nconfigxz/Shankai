@@ -1753,7 +1753,7 @@ class Environment {
   }
   bladeCol() { const f = this.env.flora; return this.env.time === 'night' ? '#1d3330' : f === 'wheat' ? '#c9a04a' : f === 'rice' ? '#7f9b46' : f === 'bamboo' ? '#4f7345' : f === 'reed' ? '#8b8a5c' : this.env.biome === 'Autumn Forest' ? '#a8632c' : '#5c7a3c'; }
   drawBack(c, cam) {
-    c.drawImage(this.bg, Math.round(-cam * 0.4), 0, W, H);
+    const bgs = Math.round(-cam * 0.4); c.drawImage(this.bg, Math.min(0, bgs), 0, W + Math.abs(bgs), H);
     const col = this.bladeCol();
     for (const b of this.env.blades) { if (b.front) continue; const v = this.view; if (v && v.sw && (b.x < v.sx - 100 || b.x > v.sx + v.sw + 100)) continue; this.blade(c, b, col); }
   }
@@ -3251,10 +3251,10 @@ function present() {
     zoom += (clamp(W / (gap + 230), 1.05, 1.35) * Sk.zoomMul() - zoom) * (Sk.cut ? 0.12 : 0.04); focus += ((P.joints.hip.x + E.joints.hip.x) / 2 - focus) * 0.08;
     let sh = H / zoom, sw = sh * W0 / H0; if (sw > W) { sw = W; sh = sw * H0 / W0; }
     sw = Math.max(sw, Math.min(W, gap + 140)); sh = Math.min(H, sw * H0 / W0);
-    const sx = clamp(focus - sw / 2, 0, W - sw), sy = clamp(GROUND - sh, 0, H - sh), ph = H0, oy = 0;
+    const sx = clamp(focus - sw / 2, 0, W - sw), sy = clamp(GROUND - sh * 0.74, 0, H - sh), ph = Math.min(H0, sh * W0 / sw), oy = (H0 - ph) * 0.35;
     Sk.view = { sx, sy, kx: W0 / sw, ky: ph / sh, ox: 0, oy, sw, sh };
     vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); vx.drawImage(world, sx * RS, sy * RS, sw * RS, sh * RS, 0, oy, W0, ph);
-  } else { vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); const cv2 = Math.max(W0 / W, H0 / H); Sk.view = { sx: 0, sy: 0, kx: cv2, ky: cv2, ox: (W0 - W * cv2) / 2, oy: (H0 - H * cv2) / 2, sw: W, sh: H }; vx.drawImage(world, (W0 - W * cv2) / 2, (H0 - H * cv2) / 2, W * cv2, H * cv2); }
+  } else { vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); Sk.view = { sx: 0, sy: 0, kx: k, ky: k, ox: (W0 - dw) / 2, oy: (H0 - dh) / 2, sw: W, sh: H }; vx.drawImage(world, (W0 - dw) / 2 | 0, (H0 - dh) / 2 | 0, dw, dh); }
   drawUI();
 }
 // ── tutorial.js  (first boot, unskippable, teaches by doing)
