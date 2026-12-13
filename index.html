@@ -3190,7 +3190,6 @@ function drawUI() {
     ui.button('Main Menu', 250, 308, 140, 28, () => { match = null; go('menu'); });
   } else if (screen === 'quit') { ui.shade(1); ui.label('THE ROAD WAITS', 320, 130, 4); ui.label('PROGRESS SAVED. YOU MAY CLOSE THIS PAGE.', 320, 180, 1.6, '#8d7f8f'); ui.button('Return', 260, 220, 120, 32, actions.back); }
   if (notice) ui.label(notice, 320, 346, 1.4, '#ffd27a');
-  if (H0 > W0 * 1.15 && screen !== 'boot') { ui.box(0, 0, 640, 20, 'rgba(0,0,0,.7)'); ui.label('TURN YOUR DEVICE SIDEWAYS', 320, 7, 1.8, '#ffd27a'); }
 }
 
 let rafId = 0, beat = 0, lastErr = '', uiDt = 0;
