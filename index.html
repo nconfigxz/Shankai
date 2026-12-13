@@ -2537,7 +2537,7 @@ class Input {
         else { role = p.x < el.width / 2 ? 'L' : 'R'; } // fixed stick positions: origin stays at the layout home, never follows the thumb
       }
       const D = this.layout && this.layout.D;
-      if (this.active && !TUT && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
+      if (this.active && (!TUT || TUT.step?.dodge) && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
       else if (this.filter && role !== 'ui') role = this.filter(p, role);
       this.ptr.set(e.pointerId, { role, x: p.x, y: p.y, sx: p.x, sy: p.y });
       try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
@@ -2939,7 +2939,7 @@ function drawControls() {
   vx.globalAlpha = a;
   for (const [o, v] of (Sk.cut ? [[g.R, input.R]] : [[g.L, input.L], [g.R, input.R]].filter(([o]) => !TUT || TUT.shows(o === g.L ? 'L' : 'R')))) { disc(o, o.r, 'rgba(10,8,16,.4)', '#e9e2d0'); disc({ x: o.x + v.x * o.r * 0.7, y: o.y + v.y * o.r * 0.7 }, o.r * 0.36, '#e9e2d0', '#c3202c'); }
   if (Sk.cut) { vx.globalAlpha = 1; return; }
-  if (!TUT && g.D) { const d = g.D, u = d.r / 5, a0 = vx.globalAlpha; vx.globalAlpha = a0 * (Sk.canDodge(0) ? 1 : 0.3); vx.fillStyle = '#e9e2d0';      // dodge button: two chevrons and speed lines
+  if ((!TUT || TUT.step?.dodge) && g.D) { const d = g.D, u = d.r / 5, a0 = vx.globalAlpha; vx.globalAlpha = a0 * (Sk.canDodge(0) ? 1 : 0.3); vx.fillStyle = '#e9e2d0';      // dodge button: two chevrons and speed lines
     for (let i = -3; i <= 3; i++) for (const ox of [-1, 2.2]) vx.fillRect(d.x + (ox + 1.6 - Math.abs(i) * 0.7) * u, d.y + (i - 0.5) * u, u * 1.3, u);
     vx.fillRect(d.x - 4.2 * u, d.y - 1.5 * u, 2.2 * u, u * 0.7); vx.fillRect(d.x - 4.6 * u, d.y + u, 2.6 * u, u * 0.7); vx.globalAlpha = a0; }
   vx.fillStyle = '#e9e2d0';
@@ -3057,7 +3057,7 @@ const Sk = {
   },
   think(pc, ai, E, P) {
     const [a, b] = this.s; for (const st of this.s) { st.cd -= DT; st.chgCd -= DT; }
-    if (!this.cut && pc.dodge && !TUT) this.dodge(0, pc.mx, pc.my);
+    if (!this.cut && pc.dodge && (!TUT || TUT.step?.dodge)) this.dodge(0, pc.mx, pc.my);
     { const me = match.fighters[0], it = match.fighters[1];
       if (me.noCut && !a.step) { const push = hyp(pc.sx, pc.sy); if (push < 0.25) a.idle = true; else if (a.idle) me.noCut = false; }
       if (it.noCut && !b.step && (b.calm += DT) > 0.12) it.noCut = false; }
@@ -3663,6 +3663,7 @@ const T_STEPS = [
   { t: 'THOUSAND CUTS', m: 'Your second meter skill. It only unlocks after you deal damage. Drag the RIGHT stick far to the UPPER {B}, on the red X, and hold until it fills.', show: 'LR', demo: 'fin', foe: 1, slot: 'fin', bar: 'fin', need: 1 },
   { t: 'THE GOLD BAR', m: 'A gold bar fills the same way, but it needs more damage. Keep cutting until it flashes.', show: 'LR', demo: 'swipe', foe: 1, bar: 'ult', need: 1 },
   { t: 'HEAVEN SPLITTER', m: 'Your strongest skill. Drag the RIGHT stick far to the {B}, on the gold sword, and hold until it fills. Then watch.', show: 'LR', demo: 'ult', foe: 1, slot: 'ult', bar: 'ult', need: 1 },
+  { t: 'FLASH STEP', m: 'Stand close. Hold the LEFT stick toward the target and tap the arrow button above the RIGHT stick. You slip past and come out behind it.', show: 'LR', demo: 'step', foe: 1, need: 1, dodge: 1, tip: 'Walk right up to the target first. The button dims when you are too far.' },
   { t: 'STAY ALIVE', m: 'Real enemies carry swords, and one good cut can end a fight. Your wounds stay with you into the next duel. After a win you can tend them.', show: '', demo: 'none' },
   { t: 'PAUSE', m: 'During a duel, the pause button sits at the top centre of the screen. You are now ready for the long road.', show: '', demo: 'none', pause: 1, last: 1 },
 ];
@@ -3691,7 +3692,7 @@ const Tut = {
     if (this.hello) { this.hello = false; this.t = 0; return; }
     const was = this.i >= 0 && this.step.foe; this.i++; const s = this.step;
     Object.assign(this, { t: 0, n: 0, done: false, doneT: 0, left: 0, right: 0, hold: 0, turn: 0, ang: null, swing: false, tDash: -9, tFlick: -9, tUp: -9, tOver: -9, cast: false, gone: 0 });
-    if (s.foe && !was) this.spawn(); if (!s.foe) this.park();
+    if (s.foe && (!was || s.dodge)) this.spawn(); if (!s.foe) this.park();
     const st = Sk.s[0]; st.chg = 0; st.sel = null; st.hold = 0; st.dwell = 0; st.armed = false;
     if (s.bar && !s.slot) st[s.bar] = 0;
     if (s.slot === 'fin') st.fin = SK.finMax; if (s.slot === 'ult') st.ult = SK.ultMax;
@@ -3744,6 +3745,7 @@ const Tut = {
         else st[s.slot] = s.slot === 'fin' ? SK.finMax : SK.ultMax;
         break;
     }
+    if (s.dodge && st.step?.type === 'through') this.win();
     if (this.i === 12 && !Sk.zone && !this.done) this.win();     // zone ran out: do not trap the player
   },
   finish() { data.tut = true; store(data); TUT = null; match = null; Sk.zone = null; Sk.cut = null; gore.clear(); dmgTags = []; go('menu'); },
@@ -3763,6 +3765,7 @@ const Tut = {
       const g = a[k], px = Math.max(2, Math.round(3 * dpr)); vx.globalAlpha = 0.35 + 0.35 * Math.sin(clock * 6);
       Sk.arc(g.x, g.y, g.r * (1.34 + 0.05 * Math.sin(clock * 6)), 0, TAU, px * 2, '#ffd27a'); vx.globalAlpha = 1;
     }
+    if (s.dodge && !this.done) Sk.arc(a.D.x, a.D.y, a.D.r * (1.3 + 0.08 * Math.sin(clock * 6)), 0, TAU, Math.max(2, Math.round(3 * dpr)) * 2, '#ffd27a');
     if (s.pause) { const q = a.pause; vx.fillStyle = PAPER; vx.fillRect(q.x - q.r * 0.55, q.y - q.r * 0.6, q.r * 0.35, q.r * 1.2); vx.fillRect(q.x + q.r * 0.2, q.y - q.r * 0.6, q.r * 0.35, q.r * 1.2); vx.globalAlpha = 0.5 + 0.5 * Math.sin(clock * 6); Sk.arc(q.x, q.y, q.r * 1.5, 0, TAU, Math.max(2, Math.round(2 * dpr)), '#ffd27a'); vx.globalAlpha = 1; }
     if (Sk.cut && Sk.cut.kind === 'ult') return;
     let msg = s.m, title = s.t, demo = s.demo;
@@ -3771,7 +3774,8 @@ const Tut = {
     else if (s.tip && !this.done && this.t > 9) msg = s.tip;
     const fwd = match.fighters[0].face > 0;
     msg = msg.replace('{F}', fwd ? 'RIGHT' : 'LEFT').replace('{B}', fwd ? 'LEFT' : 'RIGHT');
-    const art = demo !== 'none', X = 24, Y = s.pause ? 40 : 24, WW = 592, tx = X + (art ? 134 : 16), size = 1.6, max = Math.floor((X + WW - 14 - tx) * ui.u / (6 * Math.max(1, Math.round(size * ui.u))));
+    const art = demo !== 'none', X = 24, Y = s.pause ? 40 : 24, WW = s.dodge ? clamp((a.D.x - a.D.r * 1.8 - ui.X(X)) / ui.u, 360, 592) : 592,   // keep the dodge button uncovered
+       tx = X + (art ? 134 : 16), size = 1.6, max = Math.floor((X + WW - 14 - tx) * ui.u / (6 * Math.max(1, Math.round(size * ui.u))));
     const lines = []; let line = '';
     for (const w of msg.split(' ')) { if (line && (line + ' ' + w).length > max) { lines.push(line); line = w; } else line = line ? line + ' ' + w : w; }
     lines.push(line);
@@ -3804,6 +3808,7 @@ const Tut = {
     let L = null, R = null;
     if (kind === 'move') L = [Math.sin(clock * 2.4), 0];
     else if (kind === 'dash') L = [snap, 0];
+    else if (kind === 'step') { L = [ease(ph / 0.25), 0]; ui.label('>>', x + w - 26, y + h / 2 - 12, 2.4, snap > 0.5 ? '#ffd27a' : PAPER); }
     else if (kind === 'crouch') L = [0, snap];
     else if (kind === 'circle') R = [Math.cos(ang), Math.sin(ang)];
     else if (kind === 'swipe') R = [lerp(-0.7, 0.8, ease((ph - 0.3) / 0.12)), lerp(-0.7, 0.6, ease((ph - 0.3) / 0.12))];
