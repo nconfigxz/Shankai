@@ -3,6 +3,7 @@
 // Ids older than 45 seconds are removed. The left count is the online number.
 // Note: serverless functions may cold start and state lives in one process,
 // so the count is best effort. It resets when the function sleeps.
+// Im gay
 const seen = new Map();
 const TTL = 45000;
 
