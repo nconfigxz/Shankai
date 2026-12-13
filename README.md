@@ -59,6 +59,16 @@ The gold meter and your strongest skill. Kneel, plant the sword, and watch.
 
 ![Heaven Splitter strike](docs/heaven-splitter.jpg)
 
+## Impact frames
+
+Big moments flash the whole screen. Each skill has its own colors, flipping from dark to light.
+
+| Skill | Dark frame | Light frame |
+| --- | --- | --- |
+| Zone | ![Zone dark](docs/impact-zone-dark.jpg) | ![Zone light](docs/impact-zone-light.jpg) |
+| Thousand Cuts | ![Thousand Cuts dark](docs/impact-cuts-dark.jpg) | ![Thousand Cuts light](docs/impact-cuts-light.jpg) |
+| Heaven Splitter | ![Heaven Splitter dark](docs/impact-splitter-dark.jpg) | ![Heaven Splitter light](docs/impact-splitter-light.jpg) |
+
 ## Wounds and gore
 
 > Warning: this game shows blood and dismemberment.
