@@ -3150,9 +3150,10 @@ const Sk = {
     const st = this.s[i], f = match.fighters[i], foe = match.fighters[1 - i];
     if (!this.canDodge(i)) return false;
     const to = Math.sign(foe.x - f.x) || f.face, gap = Math.abs(foe.x - f.x), x0 = f.x;
-    const type = my > 0.5 ? 'low' : mx * to > 0.35 ? 'through' : 'sway';
+    const type = my > 0.5 ? 'low' : mx * to > 0.35 ? 'through' : mx * to < -0.35 ? 'sway' : null;
+    if (!type) return false;                                  // a centred stick does nothing
     const dir = type === 'sway' ? -to : to;
-    const move = { through: gap + 34, low: mx * to < -0.35 ? -28 : 30, sway: mx * to < -0.35 ? 30 : 8 }[type];
+    const move = { through: gap + 34, low: mx * to < -0.35 ? -28 : 30, sway: 52 }[type];
     const x1 = clamp(x0 + dir * Math.abs(move) * (move < 0 ? -1 : 1), 20, W - 20);
     const base = {}; for (const n of JOINTS) { const j = f.joints[n]; base[n] = { x: j.x - x0, y: j.y }; }
     st.step = { type, t: 0, dur: { through: 0.42, low: 0.46, sway: 0.36 }[type], x0, x1, face: f.face, to, base, trail: [] };
@@ -3169,7 +3170,7 @@ const Sk = {
     if (!(fresh || slip) || b.dgap > 0 || b.step || !E.alive || !P.alive || (fresh && Math.random() > 0.45 + 0.4 * (ai.skill || 0.5))) return;
     const to = Math.sign(P.x - E.x) || E.face, cornered = (to > 0 ? E.x - 20 : W - 20 - E.x) < 55;
     const high = P.sword.ty < P.joints.neck.y, r = Math.random();
-    const mx = slip || cornered || rush || wave || casting ? to : r < 0.3 ? -to : r < 0.6 ? to : 0;
+    const mx = slip || cornered || rush || wave || casting || r > 0.45 ? to : -to;
     const my = swing && high && r < 0.6 ? 1 : 0;
     if (this.dodge(1, mx, my)) { ai.plan = null; ai.act = null; ai.dq = null; ai.wait = 0.12; b.counter = Math.random() < 0.4 + 0.55 * (ai.skill || 0.5); b.dgap = 0.9 + Math.random(); }   // then strike back
   },
