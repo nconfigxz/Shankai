@@ -24,6 +24,15 @@ A short tutorial teaches all of this the first time you play.
 
 Drag the right stick far past its edge to open the skill ring.
 
+![Skill ring](docs/skill-ring.jpg)
+
+| Icon | Skill | Ready when |
+| --- | --- | --- |
+| White arrow | Charged Slash | Short cooldown |
+| Z | Zone | Cooldown |
+| Red X | Thousand Cuts | Red meter is full |
+| Gold sword | Heaven Splitter | Gold meter is full |
+
 ### Charged Slash
 Hold to gather power, then release a long drawing cut.
 
