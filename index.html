@@ -687,11 +687,11 @@ function clash(A, pa, B, pb, k0, c, world) {
     else w = Math.abs(f === A ? hyp(...va) : hyp(...vb)) < hyp(...(f === A ? vb : va)) ? 1.4 : 0.8;
     w /= f.strength();
     f.recoilT = Math.max(f.recoilT, clamp(speed / 1500 * w, 0.03, 0.34));
-    const bd = speed * 0.045 * w; dmg.set(f, bd); f.balance -= bd;
-    f.vx -= Math.sign(o.x - f.x) * speed * 0.07 * w;
+    const push = clamp(speed * 0.07 * w, 0, 55); // tiny pushback only: a clash never launches a fighter across the screen
+    f.vx = clamp(f.vx - Math.sign(o.x - f.x) * push, -140, 140);
     f.clashCd = 0.09; f.hitCd = Math.max(f.hitCd, 0.07);
   }
-  for (const f of [A, B]) if (f.balance < 1) f.balance = 1; // a blade clash pushes both fighters back and recoils the sword, but it never knocks anyone down
+  // A blade clash recoils the sword and pushes both fighters a little. It deals no balance damage, so it can never cause stagger or knockdown by itself or through a drained balance.
   world.events.push({ type: 'clash', x: px, y: py, speed, parried, vx: rx, vy: ry });
 }
 
@@ -3136,7 +3136,7 @@ const Sk = {
     if (!block && foe.alive && foe.holder && foe.parryT > 0 && (foe.x - f.x) * d > 0 && Math.abs(foe.x - f.x) < reach + 8) block = { x: foe.x - d * 8, y };
     if (block) {
       x1 = block.x; match.events.push({ type: 'clash', x: block.x, y: block.y, speed: 600, parried: true, who: foe });
-      foe.sword.av += d * 6; foe.recoilT = Math.max(foe.recoilT, 0.12); foe.vx += d * 30 * (0.5 + p); f.vx -= d * 40; gore.stop = Math.max(gore.stop, 0.07);
+      foe.sword.av += d * 6; foe.recoilT = Math.max(foe.recoilT, 0.12); foe.vx = clamp(foe.vx + d * 30 * (0.5 + p), -160, 160); f.vx = clamp(f.vx - d * 40, -160, 160); gore.stop = Math.max(gore.stop, 0.07); // blocked slash: small pushback only
       for (let k = 0; k < 14; k++) gore.emit('spark', block.x, block.y, -d * Math.random() * 120, (Math.random() - 0.7) * 140, 0.3, k % 2 ? '#ffffff' : '#ffd27a');
     } else if (this.slice(foe, x0, y0, x1, y1, lerp(SK.chgSpeed[0], SK.chgSpeed[1], p))) { gore.stop = Math.max(gore.stop, 0.08); foe.vx += d * 20 * (0.5 + p); lineBlast(match, foe, { x0, y0, x1, y1 }, 120 + 140 * p); }
     this.iai.push({ x0, y0: y + 10, x1, y1: y - 10, age: 0 });
@@ -3176,7 +3176,7 @@ const Sk = {
   },
   stepPose(f, st) {
     const s = st.step;
-    if (!f.alive || f.mode !== 'stand' || this.cut) { st.step = null; f.dodging = f.ghost = false; return; }
+    if (!f.alive || f.mode !== 'stand' || this.cut) { st.step = null; f.dodging = f.ghost = f.noCut = false; return; }
     if (f.go) s.t += DT;
     const u = clamp(s.t / s.dur, 0, 1), d = s.to, e = 1 - Math.pow(1 - u, 3);
     const w = eio(clamp(u / 0.3, 0, 1)) * (1 - eio(clamp((u - 0.62) / 0.38, 0, 1)));      // slow in, slow out
@@ -3198,7 +3198,7 @@ const Sk = {
     if (f.go) s.trail.push({ j: JOINTS.filter(n => !f.lost.has(n)).reduce((o, n) => (o[n] = [f.joints[n].x, f.joints[n].y], o), {}), s: H ? [sw.hx, sw.hy, sw.tx, sw.ty] : null });
     if (s.trail.length > 12) s.trail.shift();
     if (turned && !s.reset && f === match.fighters[0]) { s.reset = true; input.recenterR(); }
-    if (u >= 1) { st.step = null; f.dodging = f.ghost = false; }
+    if (u >= 1) { st.step = null; f.dodging = f.ghost = f.noCut = false; }
   },
   drawSteps(c) {      // afterimages
     const bones = [['head', 'neck'], ['neck', 'hip'], ['hip', 'kF'], ['kF', 'fF'], ['hip', 'kB'], ['kB', 'fB'], ['neck', 'eF'], ['eF', 'hF'], ['neck', 'eB'], ['eB', 'hB']];
