@@ -3383,6 +3383,7 @@ function present() {
     zoom += (clamp(W / (gap + 230), 1.05, 1.35) * Sk.zoomMul() - zoom) * (Sk.cut ? 0.12 : 0.04); focus += ((P.joints.hip.x + E.joints.hip.x) / 2 - focus) * 0.08;
     let sh = H / zoom, sw = sh * W0 / H0; if (sw > W) { sw = W; sh = sw * H0 / W0; }
     sw = Math.max(sw, Math.min(W, gap + 140)); sh = Math.min(H, sw * H0 / W0);
+    { const lo = Math.min(P.joints.hip.x, E.joints.hip.x), hi = Math.max(P.joints.hip.x, E.joints.hip.x), need = hi - lo + 150; if (need > sw) { sw = Math.min(W, need); sh = Math.min(H, sw * H0 / W0); if (sw >= W) { sw = W; sh = Math.min(H, sw * H0 / W0); } } }
     const sx = clamp(focus - sw / 2, 0, W - sw), sy = clamp(GROUND - sh * 0.74, 0, H - sh), ph = Math.min(H0, sh * W0 / sw), oy = (H0 - ph) * 0.35;
     Sk.view = { sx, sy, kx: W0 / sw, ky: ph / sh, ox: 0, oy, sw, sh };
     vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); vx.drawImage(world, sx * RS, sy * RS, sw * RS, sh * RS, 0, oy, W0, ph);
