@@ -3040,10 +3040,10 @@ const Sk = {
   ctl(pc, ai, E, P) {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return [pc, ai.control(E, P)]; }
     this.think(pc, ai, E, P); this.pre();
-    const bot = () => this.s[1].step ? (ai.control(E, P), NEUTRAL) : ai.control(E, P);
-    if (this.cut || this.s[1].step) this.ec = NEUTRAL; else if (E.go) this.ec = bot();
+    const bot = () => ai.control(E, P);
+    if (this.cut) this.ec = NEUTRAL; else if (E.go) this.ec = bot();
     if (this.s[1].aim) this.ec = { ...this.ec, sx: 0, sy: 0, parry: false };
-    const out = [this.cut || this.s[0].step ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0 } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
+    const out = [this.cut ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0 } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
     match.fighters.forEach((f, k) => { const held = k ? this.ec : pc; f.hot = Math.hypot(held.sx, held.sy) > 0.25 ? 0.3 : Math.max(0, (f.hot || 0) - DT); });
     return out;
   },
@@ -3059,7 +3059,7 @@ const Sk = {
     const [a, b] = this.s; for (const st of this.s) { st.cd -= DT; st.chgCd -= DT; }
     if (!this.cut && pc.dodge && (!TUT || TUT.step?.dodge)) this.dodge(0, pc.mx, pc.my);
     { const me = match.fighters[0], it = match.fighters[1];
-      if (me.noCut && !a.step) { const push = hyp(pc.sx, pc.sy); if (push < 0.25) a.idle = true; else if (a.idle) me.noCut = false; }
+      if (me.noCut) { const push = hyp(pc.sx, pc.sy); if (push < 0.25) a.idle = true; else if (a.idle) me.noCut = false; }
       if (it.noCut && !b.step && (b.calm += DT) > 0.12) it.noCut = false; }
     if (!this.cut && !TRAIN && !TUT && ai.skill > 0) this.botDodge(ai, E, P);
     if (b.step) { b.chg = 0; b.ai = b.aim = null; }
@@ -3157,7 +3157,7 @@ const Sk = {
     const x1 = clamp(x0 + dir * Math.abs(move) * (move < 0 ? -1 : 1), 20, W - 20);
     const base = {}; for (const n of JOINTS) { const j = f.joints[n]; base[n] = { x: j.x - x0, y: j.y }; }
     st.step = { type, t: 0, dur: { through: 0.42, low: 0.46, sway: 0.36 }[type], x0, x1, face: f.face, to, base, trail: [] };
-    f.dodging = f.ghost = f.noCut = true; st.calm = 0; st.idle = false; audio.play('slotTick', x0, 0.8); return true;
+    f.dodging = f.ghost = true; f.noCut = false; st.calm = 0; st.idle = true; st.idle = false; audio.play('slotTick', x0, 0.8); return true;
   },
   botDodge(ai, E, P) {
     const b = this.s[1]; b.dgap = Math.max(0, (b.dgap || 0) - DT);
@@ -3180,7 +3180,7 @@ const Sk = {
     if (f.go) s.t += DT;
     const u = clamp(s.t / s.dur, 0, 1), d = s.to, e = 1 - Math.pow(1 - u, 3);
     const w = eio(clamp(u / 0.3, 0, 1)) * (1 - eio(clamp((u - 0.62) / 0.38, 0, 1)));      // slow in, slow out
-    f.x = lerp(s.x0, s.x1, eio(clamp((u - 0.08) / 0.78, 0, 1))); f.vx = 0; f.ghost = u < 0.7;
+    f.x = lerp(s.x0, s.x1, eio(clamp((u - 0.08) / 0.78, 0, 1))); f.vx = 0; f.ghost = u < 0.7; if (!f.ghost) { f.noCut = false; const _st = this.s[f === match.fighters[0] ? 0 : 1]; if (_st) _st.idle = true; }
     if (u > 0.6 && s.type !== 'sway') f.face = Math.sign(match.fighters[f === match.fighters[0] ? 1 : 0].x - f.x) || f.face;
     const turned = f.face !== s.face;
     const G = GROUND, c = f.x;
@@ -3197,7 +3197,7 @@ const Sk = {
     if (H) { const h = f.joints['h' + H], ang = turned ? (f.face > 0 ? 0.25 : Math.PI - 0.25) : d > 0 ? K.a : Math.PI - K.a; sw.ang = sw.des = sw.ang + wrap(ang - sw.ang) * (turned ? 0.6 : w * 0.35); sw.av = 0; sw.prevStick = null; sw.rest = 0; placeBlade(sw, h.x, h.y); }
     if (f.go) s.trail.push({ j: JOINTS.filter(n => !f.lost.has(n)).reduce((o, n) => (o[n] = [f.joints[n].x, f.joints[n].y], o), {}), s: H ? [sw.hx, sw.hy, sw.tx, sw.ty] : null });
     if (s.trail.length > 12) s.trail.shift();
-    if (turned && !s.reset && f === match.fighters[0]) { s.reset = true; input.recenterR(); }
+    if (f === match.fighters[0] && match.fighters[0] && this.s[0]) this.s[0].idle = true; // never move the held touch stick; keep aim
     if (u >= 1) { st.step = null; f.dodging = f.ghost = f.noCut = false; }
   },
   drawSteps(c) {      // afterimages
