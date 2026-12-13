@@ -538,7 +538,7 @@ class Fighter {
 
   // Body functionality. Same function for player and enemy.
   injure(region, speed, hit, world) {
-    if (TUT && match && this === match.fighters[0]) return;   // tutorial: the player cannot be hurt
+    if ((TUT || TRAIN) && match && this === match.fighters[0]) return;   // tutorial/training: the player cannot be hurt
     const ev = world.events, cur = this.regions[region], wasAlive = this.alive;
     let sev = 1, fatal = false;
     if (region === 'head') fatal = speed >= 300 || (cur >= 1 && speed >= 220);
@@ -2503,9 +2503,10 @@ class UI {
   menu(t, go) {
     this.shade(0.45); this.logo(2, 62, 10); this.box(220, 128, 200, 2, RED);
     this.label('THE LONG ROAD OF THE BLADE', 320, 138, 1.5, DIM);
-    this.button('Play', 240, 168, 160, 34, go.play, true);
-    this.button('Settings', 240, 210, 160, 34, go.settings);
-    this.button('Quit', 240, 252, 160, 34, go.quit);
+    this.button('Play', 240, 160, 160, 34, go.play, true);
+    this.button('Training', 240, 202, 160, 34, go.training);
+    this.button('Settings', 240, 244, 160, 34, go.settings);
+    this.button('Quit', 240, 286, 160, 34, go.quit);
     if (onlineCount !== null) {
       const s = onlineCount + ' ONLINE';
       // Draw the pill in device pixels. The logical box()/label() paths round
@@ -2587,6 +2588,7 @@ let screen = 'boot', clock = 0, acc = 0, last = 0, W0 = 0, H0 = 0, dpr = 1, resS
 let match = null, duel = null, preview = null, endT = 0, notice = '', fps = 60;
 let dmgTags = [];
 let TUT = null;
+let TRAIN = null;
 let isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
 const safeProbe = document.getElementById('safe');
 let _rkey = '';
@@ -2648,8 +2650,30 @@ function startDuel() {
   match.fighters[0].stain = data.run.carry?.wounds.length ? 0.4 : 0;
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel');
 }
+function trainSpawn() {
+  const P = match.fighters[0], x = P.x < 250 ? P.x + 68 : P.x - 68;
+  const e = dress(new Fighter(x, x > P.x ? -1 : 1, null), TRAIN.foeLook); e.holder = null; e.tacc = 0; e.go = true;
+  match.fighters[1] = e; match.debris.length = 0; TRAIN.gone = 0; TRAIN.wasAlive = true;
+}
+function startTraining() {
+  bgmPick();
+  loadScene((Math.random() * ENV_COUNT) | 0);
+  duel = { env: env.env.name, persona: 'TRAINING', ai: { skill: 0, control: () => T_IDLE } };
+  match = createWorld(null, null); dress(match.fighters[0], data.look);
+  TRAIN = { foeLook: randomLook(rng(7)), gone: 0, kills: 0, wasAlive: true };
+  trainSpawn();
+  dmgTags = []; endT = 0; acc = 0; Sk.reset(); go('duel');
+}
+function trainTick(events) {
+  const P = match.fighters[0], E = match.fighters[1];
+  if (TRAIN.wasAlive && !E.alive) TRAIN.kills++;
+  TRAIN.wasAlive = E.alive;
+  if (!E.alive || E.lost.size > 1) TRAIN.gone += DT; else if (Math.abs(E.x - P.x) > 130) TRAIN.gone += DT * 2; else TRAIN.gone = 0;
+  if (TRAIN.gone > 1.6 && !Sk.cut) trainSpawn();
+}
 const actions = {
   play: () => { makePreview(); loadScene(data.run ? data.run.queue[data.run.pos] : (Math.random() * ENV_COUNT) | 0); go('custom'); },
+  training: () => startTraining(),
   settings: () => go('settings'),
   quit: () => { store(data); window.close(); go('quit'); },
   back: () => go('menu'),
@@ -2685,6 +2709,7 @@ function tick() {
   const events = step(match, Sk.ctl(input.sample(), duel.ai, E, P));
   for (const fx of [() => Sk.post(events), () => pump(events), () => match.fighters.forEach(recordTrail), () => Sk.worldUpdate()]) try { fx(); } catch (e) { console.error(e); }
   if (TUT) { TUT.tick(events); return; }
+  if (TRAIN) { trainTick(events); return; }
   if (!P.alive || !E.alive) {
     endT += DT;
     if (endT > 2.2) { const won = P.alive; recordResult(data, duel, env.env.name, P, won); store(data); go(won ? 'victory' : 'defeat'); }
@@ -3279,7 +3304,7 @@ function drawUI() {
     drawControls(); Sk.drawScreen(); TUT.draw(uiDt);
   } else if (screen === 'duel') {
     drawControls();
-    ui.label(`STREAK ${data.run?.wins ?? 0}`, 8, 6, 1.6, '#e9e2d0', 'left'); ui.label(duel.persona, 632, 6, 1.6, '#e9e2d0', 'right'); ui.label(env.env.name, 632, 18, 1.1, '#b9b2c2', 'right');
+    ui.label(TRAIN ? `KILLS ${TRAIN.kills}` : `STREAK ${data.run?.wins ?? 0}`, 8, 6, 1.6, '#e9e2d0', 'left'); ui.label(TRAIN ? 'TRAINING' : duel.persona, 632, 6, 1.6, '#e9e2d0', 'right'); ui.label(env.env.name, 632, 18, 1.1, '#b9b2c2', 'right');
     const P = match.fighters[0], E = match.fighters[1];
     injuries(P.regions).slice(0, 4).forEach((s, i) => ui.label(s, 8, 20 + i * 10, 1.1, '#ff8088', 'left'));
     const eInj = injuries(E.regions).slice(0, 4);
@@ -3290,7 +3315,7 @@ function drawUI() {
   } else if (screen === 'pause') {
     ui.shade(0.65); ui.label('PAUSED', 320, 90, 5);
     ui.button('Resume', 240, 160, 160, 34, () => go('duel'), true);
-    ui.button('Leave Duel', 240, 204, 160, 34, () => { match = null; go('menu'); });
+    ui.button(TRAIN ? 'Leave Training' : 'Leave Duel', 240, 204, 160, 34, () => { match = null; TRAIN = null; Sk.zone = null; Sk.cut = null; gore.clear(); dmgTags = []; go('menu'); });
     if (!isFs) ui.button('Fullscreen', 240, 248, 160, 32, () => enterFs());
   } else if (screen === 'victory') {
     const run = data.run, c = run.carry, hurt = injuries(c.regions);
