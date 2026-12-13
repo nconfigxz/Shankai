@@ -556,7 +556,7 @@ class Fighter {
     this.stain = Math.min(1, this.stain + speed / 900);
     ev.push({ type: 'hit', x: hit.x, y: hit.y, vx: hit.vx, vy: hit.vy, speed, region, severity: fatal ? 3 : state, fatal, wasAlive: this.alive, who: this });
     if (fatal) { this.die(region + ' strike', ev); this.topple(hit); if ((wasAlive || this.sc) && region === 'head' && !this.lost.has('head')) this.headSever(hit, world); else if ((wasAlive || this.sc) && region === 'torso' && speed >= 430 && !this.lost.has('neck')) this.torsoSplit(hit, world); return; }
-    if (state === 3 && cur < 3 && (this.alive || this.sc)) this.sever(region, hit, world); // corpses take damage but limbs are not chopped off
+    if (state === 3 && cur < 3) this.sever(region, hit, world); // corpses take damage but limbs are not chopped off
     if (state >= 2 && this.alive) {
       const holderSide = this.holder === 'B' ? 'L' : 'R';
       if (region === 'arm' + holderSide || region === 'hand' + holderSide) {
@@ -567,6 +567,7 @@ class Fighter {
     }
   }
   sever(region, hit, world) {
+    const snap = snapBody(this), from = world.debris.length;
     const J = this.joints;
     const CHAIN = { armR: ['neck', 'eF', 'hF'], armL: ['neck', 'eB', 'hB'], handR: ['eF', 'hF'], handL: ['eB', 'hB'], legR: ['hip', 'kF', 'fF'], legL: ['hip', 'kB', 'fB'] }[region];
     if (!CHAIN) return;
@@ -590,9 +591,11 @@ class Fighter {
       else if (this.lost.has(w.a)) { w.a = w.b; w.t = 0; }
       else if (this.lost.has(w.b)) { w.b = w.a; w.t = 0; }
     }
+    for (let n = from; n < world.debris.length; n++) skinPiece(world.debris[n], snap);
     world.events.push({ type: 'sever', x: cutX, y: cutY, vx: hit.vx, vy: hit.vy, region, who: this });
   }
   headSever(hit, world) {
+    const snap = snapBody(this), from = world.debris.length;
     const J = this.joints;
     const cutX = lerp(J.neck.x, J.head.x, 0.45), cutY = lerp(J.neck.y, J.head.y, 0.45);
     this.cuts.head = { pa: 'neck', pb: 'head', t: 0.45, dist: hyp(J.head.x - J.neck.x, J.head.y - J.neck.y) * 0.45, ang: Math.atan2(J.head.y - J.neck.y, J.head.x - J.neck.x), refA: 'hip', refB: 'neck', refAng: Math.atan2(J.neck.y - J.hip.y, J.neck.x - J.hip.x) };
@@ -600,9 +603,11 @@ class Fighter {
     world.debris.push({ kind: 'hea', owner: this, pts, bones: [[pts[0], pts[1], hyp(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 4]], age: 0 });
     this.loseJoints(['head']);
     for (const w of this.wounds) if (w.a === 'head' || w.b === 'head') { w.a = 'neck'; w.b = 'neck'; w.t = 0; w.cut = 'head'; }
+    for (let n = from; n < world.debris.length; n++) skinPiece(world.debris[n], snap);
     world.events.push({ type: 'sever', x: cutX, y: cutY, vx: hit.vx, vy: hit.vy, region: 'head', who: this });
   }
   torsoSplit(hit, world) {
+    const snap = snapBody(this), from = world.debris.length;
     const J = this.joints;
     const tN = clamp(hit.t, 0.15, 0.85);
     const cutX = lerp(J.neck.x, J.hip.x, tN), cutY = lerp(J.neck.y, J.hip.y, tN);
@@ -617,6 +622,7 @@ class Fighter {
     const arms = on(['hB', 'eB', 'neck', 'eF', 'hF']); if (arms.length > 1) mk(arms);
     this.loseJoints(['neck', 'head', 'eF', 'hF', 'eB', 'hB']);
     for (const w of this.wounds) if ((w.a === 'neck' && w.b === 'hip') || (w.a === 'hip' && w.b === 'neck')) { w.a = 'hip'; w.b = 'hip'; w.t = 0; w.cut = 'torso'; }
+    for (let n = from; n < world.debris.length; n++) skinPiece(world.debris[n], snap);
     world.events.push({ type: 'sever', x: cutX, y: cutY, vx: hit.vx, vy: hit.vy, region: 'torso', who: this });
   }
 }
@@ -757,6 +763,7 @@ function simDebris(world) {
   if (world.debris.length > 20) for (let i = world.debris.length - 1; i >= 0 && world.debris.length > 20; i--) { const d = world.debris[i]; if ((d.kind !== 'sword' && d.age > 3) || (d.kind === 'sword' && d.age > 25 && !d.claimed)) world.debris.splice(i, 1); }
 }
 function step(world, controls) {
+  if (typeof document !== 'undefined') slicePieces(world);
   if (screen !== 'duel') { world.dgo = true; for (const f of world.fighters) f.go = true; }   // slow-mo flags must not stay stuck after the duel (bodies froze mid-air)
   const [A, B] = world.fighters;
   world.events.length = 0; world.tick++;
@@ -1349,12 +1356,10 @@ function paintGround(g, e, r, base) {
 }
 
 // ── bodies
-function stump(c, p, r) {
-  const { x, y } = p, seed = Math.round(r * 10);
-  cap(c, x, y, x, y, r * 1.35, '#3d0308'); cap(c, x, y, x, y, r * 1.15, '#8f0b14');
-  for (let i = 0; i < 9; i++) { const a = i * 0.698, k = r * (1.05 + hash(i, seed) * 0.5); cap(c, x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7, x + Math.cos(a) * k, y + Math.sin(a) * k, 0.3, i % 2 ? '#b3202a' : '#5e0710'); }
-  cap(c, x, y, x, y, r * 0.95, '#a81c28'); for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.4; rect(c, x + Math.cos(a) * r * 0.75, y + Math.sin(a) * r * 0.75, 0.5, 0.5, '#e0606a'); }
-  cap(c, x, y, x, y, r * 0.68, '#b7a987'); cap(c, x - 0.25, y - 0.25, x - 0.25, y - 0.25, r * 0.55, '#e8dfc4'); cap(c, x, y, x, y, r * 0.28, '#7a1a26'); rect(c, x - r * 0.4, y - r * 0.4, 0.5, 0.5, '#fffbe8');
+function stump(c, p, r) {      // a clean wet cut, flush with the limb
+  const { x, y } = p;
+  cap(c, x, y, x, y, r * 0.95, '#5c040c'); cap(c, x, y, x, y, r * 0.65, '#a30f1a');
+  rect(c, x - r * 0.35, y - r * 0.35, 0.5, 0.5, '#e0343f'); rect(c, x, y + r * 0.6, 0.5, r, '#7c0b14');
 }
 
 let weave;
@@ -1601,7 +1606,7 @@ class Gore {
     for (const p of this.p) {
       if (p.life <= 0) continue;
       if (pv && (p.x < pv.sx - 8 || p.x > pv.sx + pv.sw + 8 || p.y < pv.sy - 8 || p.y > pv.sy + pv.sh + 8)) continue;
-      if (p.type === 'spark' || p.type === 'blood') { c.fillStyle = p.col; const n = p.type === 'spark' ? 3 : 2; for (let i = 0; i < n; i++) c.fillRect(p.x - p.vx * i * 0.004 | 0, p.y - p.vy * i * 0.004 | 0, p.size, p.size); }
+      if (p.type === 'spark' || p.type === 'blood') { c.fillStyle = p.col; const n = p.type === 'spark' ? 3 : 6; for (let i = 0; i < n; i++) c.fillRect(p.x - p.vx * i * 0.004 | 0, p.y - p.vy * i * 0.004 | 0, p.type === 'blood' ? 1 : p.size, p.type === 'blood' ? 1 : p.size); }
       else if (p.type === 'chunk') { c.hd = RS; const k = p.size; blob(c, p.x + k / 2, p.y + k / 2, k * 0.7, k * 0.55, mix(p.col, '#000000', 0.45)); rect(c, p.x, p.y, k, k * 0.8, p.col); rect(c, p.x, p.y, k * 0.6, 0.5, mix(p.col, '#ff9aa0', 0.45)); rect(c, p.x + k * 0.5, p.y + k * 0.4, Math.max(0.5, k * 0.3), 0.5, k > 1 ? '#e8dfc4' : p.col); c.hd = 0; }
       else rect(c, p.x, p.y, p.size, p.size, p.col);
     }
@@ -2118,23 +2123,23 @@ function drawSword(c, s, look, blood, fc = 1, rest = 0) {
 
 let layer, edge, layerCtx, edgeCtx;
 const FCW = 224, FCH = 176; // fighter silhouette window: all paint output fits inside joints+sword bbox padded by 64
-function drawFighter(c, f, look, wind) {
+function drawFighter(c, f, look, wind, bare) {
   if (!layer) { layer = Object.assign(document.createElement('canvas'), { width: FCW * RS, height: FCH * RS }); edge = Object.assign(document.createElement('canvas'), { width: FCW * RS, height: FCH * RS }); layerCtx = layer.getContext('2d'); edgeCtx = edge.getContext('2d'); layerCtx.setTransform(RS, 0, 0, RS, 0, 0); edgeCtx.setTransform(RS, 0, 0, RS, 0, 0); layerCtx.hd = RS; }
   const J = f.joints, h = J.hip;
   const trail = trails.get(f);
-  if (trail) for (let i = 1; i < trail.length; i++) { const a = trail[i - 1], b = trail[i]; if (a && b) poly(c, [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]], `rgba(215,232,255,${(i / trail.length * 0.38).toFixed(2)})`); }
+  if (trail && !bare) for (let i = 1; i < trail.length; i++) { const a = trail[i - 1], b = trail[i]; if (a && b) poly(c, [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]], `rgba(215,232,255,${(i / trail.length * 0.38).toFixed(2)})`); }
 
   // ground contact: soft ellipse following the feet/hip spread
   const feet = [J.fF, J.fB].filter(p => p);
   const gx = feet.length ? (feet[0].x + feet[feet.length - 1].x) / 2 : h.x;
   const spread = clamp(Math.abs((feet[0]?.x || h.x) - (feet[1]?.x || h.x)) / 2 + 7, 8, 22);
   const airH = clamp((GROUND - 2 - Math.min(J.fF.y, J.fB.y)) / 30, 0, 1);
-  blob(c, gx, GROUND + 2, spread * (1 + airH * 0.3), 2, `rgba(0,0,0,${(0.34 - airH * 0.14).toFixed(2)})`);
+  if (!bare) blob(c, gx, GROUND + 2, spread * (1 + airH * 0.3), 2, `rgba(0,0,0,${(0.34 - airH * 0.14).toFixed(2)})`);
   const l = layerCtx, e = edgeCtx;
   let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9; {
     for (const n of JOINTS) { const j = J[n]; if (j.x < minX) minX = j.x; if (j.x > maxX) maxX = j.x; if (j.y < minY) minY = j.y; if (j.y > maxY) maxY = j.y; }
     const sw = f.sword; if (sw) { minX = Math.min(minX, sw.hx, sw.bx, sw.tx); maxX = Math.max(maxX, sw.hx, sw.bx, sw.tx); minY = Math.min(minY, sw.hy, sw.by, sw.ty); maxY = Math.max(maxY, sw.hy, sw.by, sw.ty); }
-    var ox = clamp(Math.floor(minX) - 64, 0, W - FCW), oy = clamp(Math.floor(minY) - 64, 0, H - FCH); const v = Sk.view && Sk.view.sw ? Sk.view : null; if (v && (maxX + 80 < v.sx || minX - 80 > v.sx + v.sw || maxY + 80 < v.sy || minY - 80 > v.sy + v.sh)) return; }
+    var ox = clamp(Math.floor(minX) - 64, 0, W - FCW), oy = clamp(Math.floor(minY) - 64, 0, H - FCH); const v = !bare && Sk.view && Sk.view.sw ? Sk.view : null; if (v && (maxX + 80 < v.sx || minX - 80 > v.sx + v.sw || maxY + 80 < v.sy || minY - 80 > v.sy + v.sh)) return; }
   l.clearRect(0, 0, FCW, FCH); l.save(); l.translate(-ox, -oy); paint(l, f, look, wind); l.restore();
   shadeLayer(l, e, layer, edge, h.x - ox, h.y - oy);
   e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, FCW, FCH); e.drawImage(layer, 0, 0, FCW, FCH);
@@ -2142,6 +2147,102 @@ function drawFighter(c, f, look, wind) {
   for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, ox + x / RS, oy + y / RS, FCW, FCH);
   c.drawImage(layer, ox, oy, FCW, FCH);
 }
+// ── slice.js: severed pieces are cut out of the fighter's own rendered pixels
+const BODY = [['neck', 'hip', 6], ['neck', 'head', 6], ['neck', 'eF', 2.5], ['eF', 'hF', 2], ['neck', 'eB', 2.5], ['eB', 'hB', 2], ['hip', 'kF', 4], ['kF', 'fF', 3], ['hip', 'kB', 4], ['kB', 'fB', 3]];
+const segT = (x, y, s) => { const dx = s.bx - s.ax, dy = s.by - s.ay; return ((x - s.ax) * dx + (y - s.ay) * dy) / (dx * dx + dy * dy || 1); };
+const segD = (x, y, s) => { const t = clamp(segT(x, y, s), 0, 1); return hyp(x - lerp(s.ax, s.bx, t), y - lerp(s.ay, s.by, t)); };
+function snapBody(f) {
+  if (typeof document === 'undefined') return null;
+  const J = f.joints, live = JOINTS.filter(n => !f.lost.has(n)); if (!live.length) return null;
+  const x = Math.floor(Math.min(...live.map(n => J[n].x))) - 18, y = Math.floor(Math.min(...live.map(n => J[n].y))) - 22;
+  const w = Math.min(200, Math.ceil(Math.max(...live.map(n => J[n].x))) + 18 - x), h = Math.min(150, Math.ceil(Math.max(...live.map(n => J[n].y))) + 8 - y);
+  const cv = document.createElement('canvas'); cv.width = w * RS; cv.height = h * RS;
+  const c = cv.getContext('2d', { willReadFrequently: true }); c.imageSmoothingEnabled = false; c.setTransform(RS, 0, 0, RS, -x * RS, -y * RS);
+  drawFighter(c, f, f.look, 0, true);
+  const bones = BODY.filter(([a, b]) => !f.lost.has(a) && !f.lost.has(b)).map(([a, b, r]) => ({ ax: J[a].x, ay: J[a].y, bx: J[b].x, by: J[b].y, r }));
+  const sw = f.sword, blade = f.holder && sw ? { ax: sw.hx, ay: sw.hy, bx: sw.tx, by: sw.ty, r: 0.8 } : null;
+  const data = c.getImageData(0, 0, cv.width, cv.height), own = new Int8Array(cv.width * cv.height).fill(-1);
+  for (let j = 0; j < cv.height; j++) for (let i = 0; i < cv.width; i++) {
+    const k = j * cv.width + i; if (data.data[k * 4 + 3] < 200) continue;
+    const px = x + (i + 0.5) / RS, py = y + (j + 0.5) / RS; let best = -1, bd = 12;
+    bones.forEach((b, n) => { const d = segD(px, py, b) - b.r; if (d < bd) { bd = d; best = n; } });
+    if (blade && segD(px, py, blade) - blade.r < bd) best = -1;
+    own[k] = best;
+  }
+  return { x, y, data, own, bones, w: cv.width, h: cv.height };
+}
+// copy the pixels that pass `keep`; pixels next to a cut become raw flesh
+function cutOut(src, w, h, keep, wet) {
+  const out = new ImageData(w, h); let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = (j * w + i) * 4; if (!src[k + 3] || !keep(i, j, j * w + i)) continue;
+    out.data.set(src.subarray(k, k + 4), k);
+    const e = wet(i, j);
+    if (e < 2.4) { const c = e < 0.8 ? [214, 30, 40] : (i + j) % 3 ? [142, 10, 20] : [92, 4, 12]; out.data.set(c, k); }
+    if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+  }
+  if (x1 < 0) return null;
+  const cv = document.createElement('canvas'); cv.width = x1 - x0 + 1; cv.height = y1 - y0 + 1;
+  cv.getContext('2d').putImageData(out, -x0, -y0);
+  return { cv, x0, y0 };
+}
+function skinPiece(d, snap) {
+  if (!snap) return;
+  d.skin = [];
+  for (const [p, q] of d.bones) {
+    const mx_ = (p.x + q.x) / 2, my_ = (p.y + q.y) / 2; let bi = -1, bd = 1e9;
+    snap.bones.forEach((b, n) => { const v = segD(mx_, my_, b) + segD(p.x, p.y, b) + segD(q.x, q.y, b); if (v < bd) { bd = v; bi = n; } });
+    if (bi < 0) continue;
+    const b = snap.bones[bi], len = hyp(b.bx - b.ax, b.by - b.ay) || 1, ta = segT(p.x, p.y, b), tb = segT(q.x, q.y, b);
+    const lo = Math.min(ta, tb), hi = Math.max(ta, tb), L = lo > 0.04 ? lo : -9, H = hi < 0.96 ? hi : 9;
+    const at = (i, j) => segT(snap.x + (i + 0.5) / RS, snap.y + (j + 0.5) / RS, b);
+    const part = cutOut(snap.data.data, snap.w, snap.h, (i, j, k) => snap.own[k] === bi && at(i, j) >= L && at(i, j) <= H,
+      (i, j) => { const t = at(i, j); return Math.min(t - L, H - t) * len; });
+    if (part) d.skin.push({ cv: part.cv, p, q, ax: p.x, ay: p.y, a0: Math.atan2(q.y - p.y, q.x - p.x), ox: snap.x + part.x0 / RS, oy: snap.y + part.y0 / RS });
+  }
+}
+function drawSkin(c, d) {
+  for (const k of d.skin) {
+    c.save(); c.translate(k.p.x, k.p.y); c.rotate(Math.atan2(k.q.y - k.p.y, k.q.x - k.p.x) - k.a0);
+    c.drawImage(k.cv, k.ox - k.ax, k.oy - k.ay, k.cv.width / RS, k.cv.height / RS); c.restore();
+  }
+}
+// a fast blade cuts fallen pieces again, anywhere along them
+function slicePieces(world) {
+  for (const f of world.fighters) {
+    const sw = f.sword; if (!f.canFight() || f.noCut || f.hot === 0 || Math.abs(sw.av) < 7) continue;
+    for (let n = world.debris.length - 1; n >= 0; n--) {
+      const d = world.debris[n]; if (!d.skin || d.age < 0.3 || world.debris.length > 34) continue;
+      for (const k of d.skin) {
+        const len = hyp(k.q.x - k.p.x, k.q.y - k.p.y); if (len < 5) continue;
+        const hit = segSeg(sw.bx, sw.by, sw.tx, sw.ty, k.p.x, k.p.y, k.q.x, k.q.y); if (hit.d > 2) continue;
+        const u = clamp(segT(sw.tx, sw.ty, { ax: k.p.x, ay: k.p.y, bx: k.q.x, by: k.q.y }) * 0.3 + 0.35, 0.3, 0.7);
+        // split the sprite across the bone, in the sprite's own frame
+        const ux = Math.cos(k.a0), uy = Math.sin(k.a0), L0 = len * u, src = k.cv.getContext('2d').getImageData(0, 0, k.cv.width, k.cv.height).data;
+        const along = (i, j) => (k.ox + (i + 0.5) / RS - k.ax) * ux + (k.oy + (j + 0.5) / RS - k.ay) * uy - L0;
+        const rot = Math.atan2(k.q.y - k.p.y, k.q.x - k.p.x), mxp = lerp(k.p.x, k.q.x, u), myp = lerp(k.p.y, k.q.y, u);
+        const made = [];
+        for (const side of [-1, 1]) {
+          const part = cutOut(src, k.cv.width, k.cv.height, (i, j) => along(i, j) * side >= 0, (i, j) => Math.abs(along(i, j))); if (!part) continue;
+          const end = side < 0 ? k.p : k.q, kick = sw.av * DT * 2;
+          const pt = (x, y) => ({ x, y, px: x - kick * side, py: y + 0.6, r: 1.5 });
+          const a = pt(end.x, end.y), m = pt(mxp, myp), p = side < 0 ? a : m, q = side < 0 ? m : a;
+          // where the sprite's bone endpoints sit in its own frame
+          const s0 = side < 0 ? 0 : L0, ax = k.ax + ux * s0, ay = k.ay + uy * s0;
+          made.push({ kind: d.kind, owner: d.owner, pts: [p, q], bones: [[p, q, hyp(q.x - p.x, q.y - p.y) || 2]], age: 0,
+            skin: [{ cv: part.cv, p, q, ax, ay, a0: k.a0, ox: k.ox + part.x0 / RS, oy: k.oy + part.y0 / RS }] });
+        }
+        if (made.length < 2) continue;
+        const rest = d.skin.filter(o => o !== k);
+        if (rest.length) { d.skin = rest; d.age = 0; } else world.debris.splice(n, 1);
+        world.debris.push(...made);
+        world.events.push({ type: 'sever', x: mxp, y: myp, vx: -Math.sin(rot) * sw.av * 30, vy: -60, region: 'piece', who: d.owner });
+        break;
+      }
+    }
+  }
+}
+
 // flat 3-tone cel palette
 const tones = col => [mx(col, '#0c0814', 0.45), mx(col, '#1a1420', 0.1), mx(col, '#ffe6c4', 0.22)];
 // head drawn as a small hand-placed pixel sprite (shared by body and severed head)
@@ -2335,6 +2436,7 @@ function debrisCloth(c, d, look) {
   if (look.accessory === 1) { cap(c, ...at(1, -3), ...at(1, 3), 2, C[1]); cap(c, ...at(1, -3), ...at(0.4, -9), 1.2, C[1]); }
 }
 function drawDebris(c, d, look) {
+  if (d.skin && d.skin.length) { drawSkin(c, d); return; }
   const p = d.pts;
   if (d.kind === 'sword') { const s = { ang: Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x) }; Object.assign(s, { hx: p[0].x, hy: p[0].y, bx: p[0].x + Math.cos(s.ang) * 3, by: p[0].y + Math.sin(s.ang) * 3, tx: p[1].x, ty: p[1].y }); return drawSword(c, s, look, 0.4); }
   const col = d.kind === 'leg' ? PALETTE[look.colorB][1] : PALETTE[look.colorA][1];
