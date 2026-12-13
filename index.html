@@ -869,7 +869,7 @@ class AI {
     this.mx = 0; this.sx = 0; this.sy = 0; this.react = 0; this.seenSwing = false; this.parryHold = 0; this.evade = 0; this.drift = 0; this.driftT = 0; this.cg = null; this.dly = 0;
     // behaviour layer: every duel gets its own mix, so the same temperament never plays twice alike
     this.habit = {}; for (const h in HABITS[persona]) this.habit[h] = HABITS[persona][h] * (0.6 + 0.8 * rand());
-    this.act = null; this.actCd = 0.15; this.seenDash = false; this.rushGuard = 0; this.tauntCd = 0; this.dq = null; this.closing = 0; this.lastX = null; this.hadPlan = false;
+    this.act = null; this.actCd = 0.15; this.seenDash = false; this.rushGuard = 0; this.atkCd = 0; this.dashAtk = false; this.tauntCd = 0; this.dq = null; this.closing = 0; this.lastX = null; this.hadPlan = false;
     this.tauntCd = 2.5 + rand() * 6; this.lastTaunt = ''; this.mood = 'spacing'; this.moodT = 0; this.stance = 'guard'; this.stanceT = 0;
   }
   // The mood drifts during a duel, so the same opponent presses, probes, baits and shows off at different moments.
@@ -892,7 +892,23 @@ class AI {
   }
   // ── behaviour layer: taunts, baits, dashes. It only moves the two sticks, exactly like a player's thumbs.
   dashTo(self, d) { if (this.dq || self.dashCd > 0 || self.legs() < 2) return false; this.dq = { d, t: 0 }; return true; }
-  cut(kind, lunge) { this.act = null; this.wait = 0; this.start(kind, null); this.lunge = lunge; this.skew = (this.rand() - 0.5) * (1 - this.skill) * 1.1; }
+  cut(kind, lunge) { this.act = null; this.dashAtk = false; this.wait = 0; this.start(kind, null); this.lunge = lunge; this.skew = (this.rand() - 0.5) * (1 - this.skill) * 1.1; }
+  smartKind(o, foe) {                              // pick the cut by where his blade is, not by luck
+    const R = this.rand;
+    if (foe && (foe.regions.legR || foe.regions.legL) && R() < 0.5) return 'low';   // hurt legs: sweep them
+    const sn = Math.sin(o ? o.ang : 0);
+    if (sn < -0.3) return R() < 0.55 ? 'thrust' : 'low';   // his blade is high: thrust in under it, or cut low
+    if (sn > 0.3) return 'high';                            // his blade is low: overhead chop over it
+    return R() < 0.55 ? 'high' : 'thrust';
+  }
+  dashCut(self, foe, o, dist, dir, kind) {          // dash straight in and cut during the dash, not after it
+    if (this.atkCd > 0 || this.dashAtk || self.dashCd > 0 || self.legs() !== 2 || !self.holder || !self.canFight()) return false;
+    if (dist < 88 || dist > 168) return false;
+    const ax = self.x + dir * 55; if (ax < 18 || ax > W - 18) return false;   // room to land the dash
+    this.cut(kind || this.smartKind(o, foe), true);
+    this.dashAtk = true; this.atkCd = 1.1 + this.rand() * 1.3;
+    return true;
+  }
   begin(type, time) { this.act = { type, t: 0, time }; }
   behave(self, foe, o, dist, dir, busy, casting) {
     const R = this.rand, k = this.skill, H = this.habit;
@@ -914,7 +930,7 @@ class AI {
     if (this.newSwing && self.parryCd > 0 && this.late === undefined && dist < 72 && room > 55 && R() < 0.3 + 0.5 * k) { if (this.dashTo(self, -dir)) { this.act = null; return null; } }
     if (finished && dist < 75 && room > 60 && R() < 0.3 * H.hitrun) { if (this.dashTo(self, -dir)) this.act = null; }   // cut, then get out
     if (this.closing > 100 && dist > 55 && dist < 100 && this.wait < 0.3 && R() < (0.02 + 0.08 * k)) { this.cut('thrust', false); return null; }   // stop a reckless rush
-    if ((this.whiff > 0 || casting) && dist > 66 && dist < 135 && fit && self.dashCd <= 0 && R() < 0.04 + 0.12 * k) { this.cut(R() < 0.6 ? 'thrust' : 'high', true); return null; }   // dash-punish a miss
+    if ((this.whiff > 0 || casting) && dist > 66 && dist < 150 && fit && self.dashCd <= 0 && R() < 0.04 + 0.12 * k) { if (dist > 90 && this.dashCut(self, foe, o, dist, dir)) return null; this.cut(R() < 0.6 ? 'thrust' : this.smartKind(o, foe), true); return null; }   // dash-punish a miss
 
     let A = this.act;
     if (!A && this.actCd <= 0 && fit) {
@@ -922,7 +938,7 @@ class AI {
       const opts = [['fight', M === 'show' ? 0.8 : 1.4]];
       // taunts are a rare moment: only in a showy mood, after a long break, and never the same one twice running
       if (dist > 115 && this.tauntCd <= 0 && this.closing < 40) for (const q of [['raise', H.raise * 0.5], ['beckon', H.beckon], ['flourish', H.flourish]]) if (q[0] !== this.lastTaunt) opts.push([q[0], q[1] * (M === 'show' ? 1.5 : 0.25)]);
-      if (dist > 100 && dist < 175 && self.dashCd <= 0) opts.push(['dashin', H.dash * (M === 'rush' ? 2.5 : 0.4)]);
+      if (dist > 92 && dist < 168 && self.dashCd <= 0 && this.atkCd <= 0) opts.push(['dashin', H.dash * (M === 'rush' ? 2.5 : 0.4)]);
       if (dist > 50 && dist < 110 && room > 70) opts.push(['bait', H.bait * (M === 'bait' ? 2 : 0.25)]);
       if (dist > 70 && dist < 130) opts.push(['footsies', M === 'spacing' ? 2 : 0.3]);
       let sum = 0; for (const q of opts) sum += q[1];
@@ -933,7 +949,7 @@ class AI {
       else if (pick === 'flourish') this.begin(pick, 1.2 + R() * 1.0);
       else if (pick === 'bait') this.begin(pick, 0.5 + R() * 0.8);
       else if (pick === 'footsies') this.begin(pick, 0.9 + R() * 1.2);
-      else if (pick === 'dashin') { this.dashTo(self, dir); this.begin('dashin', 0.3); }
+      else if (pick === 'dashin') { this.dashTo(self, dir); this.atkCd = 1.1 + R() * 1.2; this.begin('dashin', dist > 132 ? 0.8 : 0.45); }
       A = this.act;
     }
     if (!A) return null;
@@ -969,7 +985,8 @@ class AI {
       return { mx: room < 30 && dist < want ? 0 : clamp((dist - want) / 8, -1, 1) * dir, my: 0, hold: false };
     }
     if (A.type === 'dashin') {
-      if (over) { done(0.4); if (dist < 88 && R() < 0.75) this.cut(R() < 0.5 ? 'mid' : 'thrust', false); return null; }
+      if (dist < 58) { done(0.3); this.cut(this.smartKind(o, foe), dist > 50); return null; }
+      if (over) { done(0.35); if (dist < 122) this.cut(this.smartKind(o, foe), dist > 62); return null; }
       return { mx: dir, my: 0, hold: true };
     }
     this.act = null; return null;
@@ -1077,7 +1094,7 @@ class AI {
     const o = this.buf[0];
     this.mem.observe(o, this.t);
     const dir = Math.sign(bodyX(foe) - bodyX(self)) || self.face, dist = Math.abs(o.x - self.x);
-    for (const key of ['wait', 'parryHold', 'evade', 'driftT', 'rushGuard']) this[key] = Math.max(0, this[key] - DT);
+    for (const key of ['wait', 'parryHold', 'evade', 'driftT', 'rushGuard', 'atkCd']) this[key] = Math.max(0, this[key] - DT);
     const hurt = Object.values(self.regions).some(v => v > 0), foeSlow = foe.maxSpeed() < 40, selfSlow = self.maxSpeed() < 40;
 
     // threat recognition
@@ -1131,12 +1148,13 @@ class AI {
     const act = this.behave(self, foe, o, dist, dir, busy, casting);
     if (act) { mx = act.mx; my = act.my; instant = false; }
 
+    const dashReady = !selfSlow && this.atkCd <= 0 && self.dashCd <= 0 && self.legs() === 2 && !!self.holder && dist >= 88 && dist <= 168;
     // attack selection
     const opening = o.down || o.recoil || (this.mem.swinging === false && this.t - this.mem.last < 0.45 && this.t - this.mem.last > 0.12);
     const punish = (opening || this.whiff > 0 || casting || (cr && cr.mode === 'rush')) && !zonedNow;
     if (punish && dist < 92) this.wait = Math.min(this.wait, 0.04);
     if (o.parry && !opening && !this.plan) this.wait = Math.max(this.wait, 0.2); // a live parry window: wait it out, do not feed it
-    if (!this.plan && this.wait <= 0 && !swinging && !(act && act.hold) && !(cr && cr.hold) && self.canFight() && dist < (selfSlow ? 62 : 98 + (1 - k) * 35)) {
+    if (!this.plan && this.wait <= 0 && !swinging && !(act && act.hold) && !(cr && cr.hold) && self.canFight() && dist < ((selfSlow ? 62 : 98 + (1 - k) * 35) + (dashReady ? 55 : 0))) {
       const want = 0.9 * (0.25 + P.aggr) * (opening ? 2 + 3 * k : 1) * (foe.twoHanded() ? 1 : 1.4);
       const still = Math.abs(o.av) < 2 && this.t - this.mem.last > 1.2 ? 2 : 1;   // press an opening that never closes
       if (R() < want * still * DT * (punish ? 14 : 3.5)) {
@@ -1151,8 +1169,11 @@ class AI {
         let r = R() * sum, pick = 'high'; for (const w in weights) { r -= weights[w]; if (r <= 0) { pick = w; break; } }
         const baited = this.mem.parries / (this.mem.swings + 3);
         const feint = R() < P.feint * 0.6 + baited * k;
+        const dashGo = dashReady && (punish || opening || this.whiff > 0 || casting || (Math.abs(o.av) < 2 && this.t - this.mem.last > 1.2) || R() < 0.18 + P.aggr * 0.45);
+        if (dashGo) { if (Math.sin(o.ang) > 0.3) pick = 'high'; else if (Math.sin(o.ang) < -0.3 && pick === 'high') pick = R() < 0.55 ? 'thrust' : 'low'; }
         this.start(pick, feint ? 'feint' : R() < 0.22 + P.aggr * 0.25 ? 'combo' : null);
-        this.lunge = !selfSlow && dist > 66 && (punish || R() < 0.15 + P.aggr * 0.5);
+        this.lunge = !selfSlow && dist > 62 && (punish || R() < 0.15 + P.aggr * 0.5);
+        this.dashAtk = dashGo; if (dashGo) { this.lunge = true; this.atkCd = 1.1 + R() * 1.3; }
         this.skew = (R() - 0.5) * (1 - k) * 1.1;             // aim error shrinks with experience
       }
     }
@@ -1169,6 +1190,7 @@ class AI {
       const a = (m0 < 0.2 ? a1 : a0 + wrap(a1 - a0) * u) + this.skew * 0.5, m = lerp(m0, m1, u);
       gx = Math.cos(a) * m; gy = Math.sin(a) * m;
       if (dist > (pl.i ? 40 : 46)) mx = dir;
+      if (pl.i === 1 && this.dashAtk && !pl.dashed) { pl.dashed = true; this.dashTo(self, dir); }
       if (pl.i === 1 && this.lunge) { instant = true; mx = dir; }
       if (pl.i === 0 && this.lunge) mx = 0;
       if (pl.kind === 'low') my = 0.4;
@@ -1177,7 +1199,7 @@ class AI {
         if (pl.then === 'feint' && pl.i === 1) { this.start(pl.kind === 'high' ? 'low' : 'high', null); this.plan.fx = gx; this.plan.fy = gy; }
         else if (pl.i >= pl.keys.length) {
           const next = pl.then === 'combo' ? (gy > 0 ? 'low' : 'high') : null;
-          this.plan = null;
+          this.plan = null; this.dashAtk = false;
           if (next && dist < 75) this.start(next, null);
           else this.wait = (0.35 + R() * (1.1 - P.aggr)) * (1.35 - 0.5 * k) + P.patience * 0.3;
         }
