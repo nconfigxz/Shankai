@@ -107,3 +107,5 @@ Win to keep walking. Each duel brings a new opponent and a new place, with chang
 | `docs/` | Screenshots for this page |
 
 Plain JavaScript and HTML canvas. Progress is saved in your browser.
+
+Shenkai
