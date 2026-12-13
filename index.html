@@ -2797,7 +2797,10 @@ function startDuel() {
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel');
 }
 function trainSpawn() {
-  const P = match.fighters[0], x = P.x < 250 ? P.x + 68 : P.x - 68;
+  const P = match.fighters[0];
+  const dir = P.x < W / 2 ? 1 : -1;
+  let x = clamp(P.x + dir * 150, 24, W - 24);
+  if (Math.abs(x - P.x) < 150) x = clamp(P.x - dir * 150, 24, W - 24); // keep the full 150 gap, as at duel start
   const e = dress(new Fighter(x, x > P.x ? -1 : 1, null), TRAIN.foeLook); e.holder = null; e.tacc = 0; e.go = true;
   match.fighters[1] = e; match.debris.length = 0; TRAIN.gone = 0; TRAIN.wasAlive = true;
 }
