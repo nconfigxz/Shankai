@@ -685,13 +685,7 @@ function clash(A, pa, B, pb, k0, c, world) {
     f.vx -= Math.sign(o.x - f.x) * speed * 0.07 * w;
     f.clashCd = 0.09; f.hitCd = Math.max(f.hitCd, 0.07);
   }
-  { const crossed = [A, B].filter(f => f.balance <= 0);
-    if (crossed.length) {
-      const loser = crossed.length === 1 ? crossed[0] : (dmg.get(A) === dmg.get(B) ? (A.balance <= B.balance ? A : B) : (dmg.get(A) > dmg.get(B) ? A : B));
-      const winner = loser === A ? B : A;
-      if (winner.balance <= 0) winner.balance = 1;
-      loser.stagger(-Math.sign(winner.x - loser.x) * 140, -30, world.events);
-    } }
+  for (const f of [A, B]) if (f.balance < 1) f.balance = 1; // a blade clash pushes both fighters back and recoils the sword, but it never knocks anyone down
   world.events.push({ type: 'clash', x: px, y: py, speed, parried, vx: rx, vy: ry });
 }
 
@@ -875,7 +869,7 @@ class AI {
     this.mx = 0; this.sx = 0; this.sy = 0; this.react = 0; this.seenSwing = false; this.parryHold = 0; this.evade = 0; this.drift = 0; this.driftT = 0; this.cg = null; this.dly = 0;
     // behaviour layer: every duel gets its own mix, so the same temperament never plays twice alike
     this.habit = {}; for (const h in HABITS[persona]) this.habit[h] = HABITS[persona][h] * (0.6 + 0.8 * rand());
-    this.act = null; this.actCd = 0.15; this.tauntCd = 0; this.dq = null; this.closing = 0; this.lastX = null; this.hadPlan = false;
+    this.act = null; this.actCd = 0.15; this.seenDash = false; this.rushGuard = 0; this.tauntCd = 0; this.dq = null; this.closing = 0; this.lastX = null; this.hadPlan = false;
     this.tauntCd = 2.5 + rand() * 6; this.lastTaunt = ''; this.mood = 'spacing'; this.moodT = 0; this.stance = 'guard'; this.stanceT = 0;
   }
   // The mood drifts during a duel, so the same opponent presses, probes, baits and shows off at different moments.
@@ -1083,7 +1077,7 @@ class AI {
     const o = this.buf[0];
     this.mem.observe(o, this.t);
     const dir = Math.sign(bodyX(foe) - bodyX(self)) || self.face, dist = Math.abs(o.x - self.x);
-    for (const key of ['wait', 'parryHold', 'evade', 'driftT']) this[key] = Math.max(0, this[key] - DT);
+    for (const key of ['wait', 'parryHold', 'evade', 'driftT', 'rushGuard']) this[key] = Math.max(0, this[key] - DT);
     const hurt = Object.values(self.regions).some(v => v > 0), foeSlow = foe.maxSpeed() < 40, selfSlow = self.maxSpeed() < 40;
 
     // threat recognition
@@ -1098,6 +1092,19 @@ class AI {
         else if (!selfSlow && dist < 70) { this.evade = 0.22; this.plan = null; }
       }
     }
+    // anti-rush layer: he dashed at me. Answer the dash, not only the cut after it.
+    const dashSeen = (o.dash || foe.dashT > 0) && !o.down && (o.x - self.x) * dir > 0;
+    if (dashSeen && !this.seenDash && dist < 135 && self.canFight()) {
+      this.plan = null; this.act = null;
+      const roomB = dir > 0 ? self.x - 20 : W - 20 - self.x;
+      const rushy0 = this.mem.rushes / Math.max(1, this.mem.swings + this.mem.rushes);
+      const parryOK = self.holder && self.parryCd <= 0 && R() < 0.5 + 0.35 * k + 0.25 * Math.min(1, rushy0 * 2);
+      const fleeOK = self.dashCd <= 0 && self.legs() === 2 && roomB > 55 && dist > 58;
+      if (parryOK && dist < 102) { this.late = 0.01 + R() * (1 - k) * 0.09; this.wait = Math.max(this.wait, 0.25); }
+      else if (fleeOK) { this.dashTo(self, -dir); this.whiff = Math.max(this.whiff || 0, 0.55); }
+      else if (dist < 88) { this.evade = 0.22; this.rushGuard = 0.32; this.wait = Math.max(this.wait, 0.2); }
+    }
+    this.seenDash = dashSeen;
     if (this.seenSwing && !swinging) this.whiff = 0.4;       // the player's cut just ended: punish it
     this.whiff = Math.max(0, (this.whiff || 0) - DT);
     this.seenSwing = swinging;
@@ -1111,6 +1118,9 @@ class AI {
     let pref = 58 + P.patience * 10 + (hurt ? P.def * 8 : 0) - (foeSlow ? -4 : 0) + this.drift;
     if (selfSlow) pref = 40;
     if (zonedNow) pref = 84;                                   // back off while slowed
+    const rushy = this.mem.rushes / Math.max(1, this.mem.swings + this.mem.rushes);
+    if (rushy > 0.16 && dist < 100) pref += 11;                // a known rusher gets space: harder to run straight through
+    if ((me.sel === 'fin' || me.sel === 'ult') && dist < 112) pref = 42;  // interrupt a big cast, do not watch it
     else if (this.whiff > 0 || casting || (cr && cr.mode === 'rush') || !foe.holder) pref = 40;   // close in on openings
     let mx = clamp((dist - pref) / 14, -1, 1) * dir, my = 0, instant = false;
     if (dist < 34 && !this.plan) mx = -dir;
@@ -1125,6 +1135,7 @@ class AI {
     const opening = o.down || o.recoil || (this.mem.swinging === false && this.t - this.mem.last < 0.45 && this.t - this.mem.last > 0.12);
     const punish = (opening || this.whiff > 0 || casting || (cr && cr.mode === 'rush')) && !zonedNow;
     if (punish && dist < 92) this.wait = Math.min(this.wait, 0.04);
+    if (o.parry && !opening && !this.plan) this.wait = Math.max(this.wait, 0.2); // a live parry window: wait it out, do not feed it
     if (!this.plan && this.wait <= 0 && !swinging && !(act && act.hold) && !(cr && cr.hold) && self.canFight() && dist < (selfSlow ? 62 : 98 + (1 - k) * 35)) {
       const want = 0.9 * (0.25 + P.aggr) * (opening ? 2 + 3 * k : 1) * (foe.twoHanded() ? 1 : 1.4);
       const still = Math.abs(o.av) < 2 && this.t - this.mem.last > 1.2 ? 2 : 1;   // press an opening that never closes
@@ -1180,6 +1191,7 @@ class AI {
       const ang = fav.share > 0.38 ? (fav.k === 'high' || fav.k === 'diag' ? -1.05 : fav.k === 'low' ? 0.25 : -0.35) : -0.7;
       const [sa, sm] = this.idleStance(dist, ang);
       gx = Math.cos(sa) * sm * dir; gy = Math.sin(sa) * sm; rate = 0.15;
+      if (this.rushGuard > 0) { const ga = Math.sin(o.ang) < -0.3 ? -1.0 : Math.sin(o.ang) > 0.3 ? 0.35 : -0.35; gx = Math.cos(ga) * 0.92 * dir; gy = Math.sin(ga) * 0.92; rate = 0.9; }
     }
     if (this.dq) {                                 // a dash is a flick: centre the stick, then snap to the rim
       this.dq.t += DT; mx = this.dq.t < 0.05 ? 0 : this.dq.d; instant = true;
@@ -2922,10 +2934,14 @@ const Sk = {
       if (sel && a.armed) { a.hold += DT; if (a.hold >= this.need(0, sel)) { this.cast(0, sel); a.hold = 0; a.armed = false; } } else a.hold = Math.max(0, a.hold - DT * 0.6); }
     // enemy AI uses the same skills through the same entry points
     const k = 0.5 + 0.5 * (ai.skill || 0.5), dist = Math.abs(P.x - E.x), R = Math.random;
-    if (b.ai) { if (!E.alive || E.mode !== 'stand' || !P.alive) { b.ai = null; b.chg = 0; } else { b.chg += DT; if (b.chg >= b.ai) { this.fire(1, b.chg); b.chg = 0; b.ai = null; } } return; }
+    if (b.ai) { const rushIn = P.dashT > 0 && (E.x - P.x) * P.face > 0 && dist < 135, swingIn = Math.abs(P.sword.av) > 7 && dist < 85;
+      if (!E.alive || E.mode !== 'stand' || !P.alive) { b.ai = null; b.chg = 0; }
+      else if (rushIn || swingIn || dist < 48) { b.ai = null; b.chg = 0; b.gap = 1.2 + R(); }   // abort the hold: a standing charge must never eat a free dash hit
+      else { b.chg += DT; if (b.chg >= b.ai) { this.fire(1, b.chg); b.chg = 0; b.ai = null; } } return; }
     const av = this.avail(1);
     if (b.aim) {
-      if (!av.includes(b.aim) || !P.alive || E.mode !== 'stand') { b.aim = null; return; }
+      const aimDanger = (P.dashT > 0 && (E.x - P.x) * P.face > 0 && dist < 145) || (Math.abs(P.sword.av) > 7 && dist < 82) || dist < 44;
+      if (!av.includes(b.aim) || !P.alive || E.mode !== 'stand' || aimDanger) { b.aim = null; if (aimDanger) b.gap = 1.4 + R(); return; }   // drop the cast and fight: aiming at rest is a free hit for a rusher
       b.zp += DT; if (b.zp >= SK.dwell + this.need(1, b.aim)) { const id = b.aim; b.aim = null; b.gap = 1.5 + R(); this.cast(1, id); }
       return;
     }
@@ -2937,11 +2953,11 @@ const Sk = {
     if (ai.act && /raise|beckon|flourish/.test(ai.act.type) && !this.zoned(1)) return;   // don't cut a taunt short with a skill
     if (av.includes('zone') && this.zoned(1)) { if (dist > 45 || open) used('zone'); return; }   // answer the player's zone
     if (b.gap > 0) return;
-    const safe = open || (dist > 62 && !striking);                                              // casting leaves the sword idle
+    const safe = (open || (dist > 62 && !striking)) && !(P.dashT > 0 && (E.x - P.x) * P.face > 0); // casting leaves the sword idle, and a dash already coming in must not find it
     if (av.includes('ult') && dist < 170 && safe) used('ult');
     else if (av.includes('fin') && dist < 120 && safe) used('fin');
     else if (av.includes('zone') && dist < 110 && safe && (losing || open || R() < 0.12)) used('zone');
-    else if (av.includes('chg') && dist > 55 && dist < 150 && !striking && (open || R() < 0.1)) { b.ai = SK.chgMin + clamp((dist + 8 - SK.chgRange[0]) / (SK.chgRange[1] - SK.chgRange[0]), 0, 1) * (SK.chgMax - SK.chgMin); b.chg = DT; b.gap = 2 + R(); }
+    else if (av.includes('chg') && dist > 55 && dist < 150 && !striking && !(P.dashT > 0 && (E.x - P.x) * P.face > 0) && (open || R() < 0.1)) { b.ai = SK.chgMin + clamp((dist + 8 - SK.chgRange[0]) / (SK.chgRange[1] - SK.chgRange[0]), 0, 1) * (SK.chgMax - SK.chgMin); b.chg = DT; b.gap = 2 + R(); }
   },
 
   cast(i, id) {
