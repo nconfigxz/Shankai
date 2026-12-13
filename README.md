@@ -1,5 +1,7 @@
 # Shenkai
 
+<p align="center"><img src="shenkai-logo-transparent.png" alt="Shenkai" width="600"></p>
+
 **The long road of the blade.** A pixel art samurai duel game that runs in your browser. No installs, no build step. One good cut can end a fight, so every move matters.
 
 ![A duel on the road](docs/duel.jpg)
