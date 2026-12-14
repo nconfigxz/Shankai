@@ -3217,7 +3217,7 @@ const Sk = {
     pc = { ...pc, slash: pc.slash && SLASHES[pc.slash] ? pc.slash : (pc._slash || null) }; // player flick data arrives on cf; keep it for the sword drive
     if (this.cut) this.ec = NEUTRAL; else if (E.go) this.ec = bot();
     if (this.s[1].aim) this.ec = { ...this.ec, sx: 0, sy: 0, parry: false };
-    const out = [this.cut ? NEUTRAL : this.s[0].sel && pc.slash ? pc : this.s[0].sel ? { ...pc, sx: 0, sy: 0, slash: null } : pc, this.ec];   // aiming at a skill: sword rests, unless a flick slash fires now
+    const out = [this.cut ? NEUTRAL : this.s[0].sel && !pc.far ? pc : this.s[0].sel ? { ...pc, sx: 0, sy: 0, slash: null } : pc, this.ec];   // ring aim rests the sword, but a near-rim flick still slashes
     match.fighters.forEach((f, k) => { const held = k ? this.ec : pc; f.hot = Math.hypot(held.sx, held.sy) > 0.25 ? 0.3 : Math.max(0, (f.hot || 0) - DT); });
     return out;
   },
