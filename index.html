@@ -2836,10 +2836,11 @@ function introEnd() {
 }
 function drawIntro() {
   const t = duel.intro, bar = 46 * eio(clamp(t / 0.5, 0, 1)) * eio(clamp((INTRO - t) / 0.45, 0, 1));
-  ui.box(0, 0, 640, bar, '#000'); ui.box(0, 360 - bar, 640, bar + 4, '#000');
-  const fade = clamp(1 - t / 0.8, 0, 1); if (fade) ui.box(0, 0, 640, 364, `rgba(0,0,0,${fade})`);
+  const full = (y0, y1, col) => { vx.fillStyle = col; vx.fillRect(0, y0, W0, y1 - y0); };     // whole screen, not just the 16:9 UI area
+  full(0, ui.Y(bar), '#000'); full(ui.Y(360 - bar), H0, '#000');
+  const fade = clamp(1 - t / 0.8, 0, 1); if (fade) full(0, H0, `rgba(0,0,0,${fade})`);
   if (t > 0.6 && t < 2.6) { ui.label(env.env.name, 320, 66, 2.4, '#e9e2d0'); ui.label(`VS  ${duel.persona.toUpperCase()}`, 320, 88, 1.6, '#ff8088'); }
-  const flash = t > 2.65 ? clamp(1 - (t - 2.65) / 0.25, 0, 1) : 0; if (flash) ui.box(0, 0, 640, 364, `rgba(255,255,255,${flash * 0.6})`);
+  const flash = t > 2.65 ? clamp(1 - (t - 2.65) / 0.25, 0, 1) : 0; if (flash) full(0, H0, `rgba(255,255,255,${flash * 0.6})`);
   if (t > 4.3) ui.label('FIGHT', 320, 100, 4.5, '#ffd27a');
 }
 function trainSpawn() {
@@ -3211,7 +3212,7 @@ const Sk = {
     f.dodging = f.ghost = true; f.noCut = false; st.calm = 0; st.idle = true; st.idle = false; audio.play('slotTick', x0, 0.8); return true;
   },
   botDodge(ai, E, P) {
-    const b = this.s[1]; b.dgap = Math.max(0, (b.dgap || 0) - DT);
+    const b = this.s[1]; b.dgap = Math.max(0, (b.dgap || 0) - (b.step ? 0 : DT));      // the rest only starts once the animation is over
     const dist = Math.abs(P.x - E.x), swing = Math.abs(P.sword.av) > 7 && dist < 80, rush = P.dashT > 0 && dist < 100, wave = this.waves.some(w => w.o === 0 && Math.abs(w.x - E.x) < 60);
     if (b.counter && !b.step) { b.counter = false;
       if (dist < 82 && E.alive && P.alive && E.mode === 'stand' && E.holder) { ai.cut(P.crouch > 0.5 ? 'low' : ['mid', 'thrust', 'high', 'diag'][Math.random() * 4 | 0], false); } }
@@ -3223,7 +3224,7 @@ const Sk = {
     const high = P.sword.ty < P.joints.neck.y, r = Math.random();
     const mx = slip || cornered || rush || wave || casting || r > 0.45 ? to : -to;
     const my = swing && high && r < 0.6 ? 1 : 0;
-    if (this.dodge(1, mx, my)) { ai.plan = null; ai.act = null; ai.dq = null; ai.wait = 0.12; b.counter = Math.random() < 0.4 + 0.55 * (ai.skill || 0.5); b.dgap = 0.9 + Math.random(); }   // then strike back
+    if (this.dodge(1, mx, my)) { ai.plan = null; ai.act = null; ai.dq = null; ai.wait = 0.12; b.counter = Math.random() < 0.4 + 0.55 * (ai.skill || 0.5); b.dgap = 1.8 + Math.random() * 1.4; }   // then strike back
   },
   stepPose(f, st) {
     const s = st.step;
