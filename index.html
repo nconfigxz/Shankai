@@ -1272,7 +1272,7 @@ class AI {
       if (u >= 1) {
         pl.i++; pl.t = 0; pl.fx = gx; pl.fy = gy;
         if (pl.then === 'feint' && pl.i === 1) { this.start(pl.kind === 'high' ? 'low' : 'high', null); this.plan.fx = gx; this.plan.fy = gy; }
-        else if (pl.i === 1) this.pendingSlash = { high: 'down', low: 'up', mid: 'down', diag: 'left', thrust: 'right' }[pl.kind] || 'down';
+        else if (pl.i === 1) this.pendingSlash = { high: 'down', low: 'up', mid: 'down', diag: 'left', thrust: 'right' }[pl.kind] || 'down'; /* bot slash */
         else if (pl.i >= pl.keys.length) {
           const next = pl.then === 'combo' ? (gy > 0 ? 'low' : 'high') : null;
           this.plan = null; this.dashAtk = false;
@@ -3214,9 +3214,10 @@ const Sk = {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return [pc, ai.control(E, P)]; }
     this.think(pc, ai, E, P); this.pre();
     const bot = () => { const o2 = ai.control(E, P); if (ai.pendingSlash) { o2.slash = ai.pendingSlash; ai.pendingSlash = null; } return o2; };
+    pc = { ...pc, slash: pc.slash && SLASHES[pc.slash] ? pc.slash : (pc._slash || null) }; // player flick data arrives on cf; keep it for the sword drive
     if (this.cut) this.ec = NEUTRAL; else if (E.go) this.ec = bot();
     if (this.s[1].aim) this.ec = { ...this.ec, sx: 0, sy: 0, parry: false };
-    const out = [this.cut ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0 } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
+    const out = [this.cut ? NEUTRAL : this.s[0].sel ? { ...pc, sx: 0, sy: 0, slash: null } : pc, this.ec];   // aiming at a skill: sword stays at rest, no pointing
     match.fighters.forEach((f, k) => { const held = k ? this.ec : pc; f.hot = Math.hypot(held.sx, held.sy) > 0.25 ? 0.3 : Math.max(0, (f.hot || 0) - DT); });
     return out;
   },
