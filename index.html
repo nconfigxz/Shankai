@@ -2087,19 +2087,17 @@ const BLADES = [
 ];
 const bladeOf = look => BLADES[((look && (look.sword != null ? look.sword : look.blade)) || 0) % 100] || BLADES[0];
 
-function drawSword(c, s, look, blood, fc = 1, rest = 0, part) {      // part: 'blade' or 'hilt' only
+function drawSword(c, s, look, blood, fc = 1, rest = 0) {
   const dx = Math.cos(s.ang), dy = Math.sin(s.ang); let nx = -dy, ny = dx;
   const bd = bladeOf(look), curve = bd[0], wd0 = bd[1], steel = bd[2], edge = bd[3], handle = bd[4], guard = bd[5];
   const wrapCol = PALETTE[look.wrap] ? PALETTE[look.wrap][1] : handle;
   const gx = s.hx - dx * 7, gy = s.hy - dy * 7;
-  if (part !== 'blade') {
   // tsuka: dark handle, dark outline, wrap bands, metal pommel
   cap(c, gx, gy, s.bx, s.by, 1.65, DK);
   cap(c, gx, gy, s.bx, s.by, 1.35, handle);
   for (let i = 1; i < 5; i++) { const u = i / 5; cap(c, lerp(gx, s.bx, u) - nx * 1.3, lerp(gy, s.by, u) - ny * 1.3, lerp(gx, s.bx, u) + nx * 1.3, lerp(gy, s.by, u) + ny * 1.3, 0.45, mx(wrapCol, '#000000', 0.35)); }
   cap(c, gx + dx * 0.6, gy + dy * 0.6, gx + dx * 0.6, gy + dy * 0.6, 1.15, '#5a5e68'); rect(c, gx, gy, 1, 1, '#d8dce2');
-  }
-  if (!s.sheath && part !== 'hilt') {
+  if (!s.sheath) {
     s._es = (s._es ?? fc) + clamp((Math.abs(s.av || 0) > 2.5 ? Math.sign(s.av) : nx * fc >= 0 ? 1 : -1) - (s._es ?? fc), -0.34, 0.34);
     const es = s._es, len = hyp(s.tx - s.bx, s.ty - s.by) || BLADE;
     const wd = wd0, N = 12;
@@ -2118,7 +2116,6 @@ function drawSword(c, s, look, blood, fc = 1, rest = 0, part) {      // part: 'b
     for (let i = 0; i < N; i++) { const a = midPts[i], z = midPts[Math.min(i + 1, N)]; cap(c, a[0], a[1], z[0], z[1], 0.35, 'rgba(240,246,255,0.55)'); }
     if (blood > 0.05) for (let i = 0; i < N; i++) { if (i / N > 1 - blood * 0.8) { const a = ptAt(i / N, 0), z = ptAt(Math.min((i + 1) / N, 1), 0); cap(c, a[0], a[1], z[0], z[1], Math.max(0.6, wd * 0.8), '#7a0a12'); } }
   }
-  if (part === 'blade') return;
   // tsuba guard: dark metal disc with dark red rim and pale glint
   cap(c, s.bx + nx * 2.9, s.by + ny * 2.9, s.bx - nx * 2.9, s.by - ny * 2.9, 1.25, DKRED);
   cap(c, s.bx + nx * 2.4, s.by + ny * 2.4, s.bx - nx * 2.4, s.by - ny * 2.4, 0.9, guard);
@@ -2352,7 +2349,6 @@ function paint(c, f, look, wind) {
   const shape = (list, col) => poly(c, list.map(([u, k]) => TP(u, k)), col);
 
   if ((look.hair === 1 || look.hair === 5) && !L.has('head')) strand(c, chain(f, 'hair', J.head.x - face * 5, J.head.y - 1, look.hair === 5 ? 5 : 6, 3.2, wind), 2.4, 0.7, tones(HAIR[look.hairColor])[1]);
-  if (f.holder && f.sword.tuck) drawSword(c, f.sword, look, 0, face, 0, 'blade');   // while drawing, the blade stays behind the body
   // saya behind the whole body, far limbs included
   const sA = { x: h.x, y: h.y - 2 }, sB = { x: h.x - face * 17, y: h.y + 8 + Math.sin(t * 2.1) * 0.6 };
   if (f.sword.pose) { const q = f.sword.saya, at = l => ({ x: q.x + Math.cos(q.a) * l, y: q.y + Math.sin(q.a) * l }); Object.assign(sA, at(0)); Object.assign(sB, at(24)); }
@@ -2401,7 +2397,7 @@ function paint(c, f, look, wind) {
   else { seg(n, lP(n, J.head, 0.6), 2.2, 2, S, false); headArt(c, f, look, wind); }
   if (look.accessory === 1 && !L.has('neck')) { cap(c, n.x - 3, n.y + 1, n.x + 3, n.y + 1, 2.2, Ct[1]); strand(c, chain(f, 'scarf', n.x - face * 3, n.y, 5, 3.6, wind), 2.2, 1, Ct[1]); }
 
-  if (f.holder) drawSword(c, f.sword, look, f.blade || 0, face, f.sword.rest || 0, f.sword.tuck ? 'hilt' : undefined);
+  if (f.holder) drawSword(c, f.sword, look, f.blade || 0, face, f.sword.rest || 0);
   arm('F', false);
 
   for (const wd of f.wounds) {
@@ -2807,36 +2803,34 @@ function startDuel() {
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel'); duel.intro = 0; input.active = false;
 }
 // ── opening cutscene: both samurai draw before anyone may move (duels only, not tutorial or training)
-const INTRO = 6.7, DRAW_AT = 5.1;      // DRAW_AT: the downward swing
-// walk in, bow, slide the blade slowly out of its saya, raise it, one slow swing, back to the ready stance
+const INTRO = 5.0, DRAW_AT = 3.3;      // DRAW_AT: the downward swing
+// standing, no walk-in: bring the sheathed sword forward, pull it straight up out of the saya, raise, one slow swing, guard.
+// The whole draw happens in front of the chest, so the blade never crosses the body.
 function introPose(f, t) {
   if (!f.holder) return;
-  if (f.mark == null) f.mark = f.x;
   const d = f.face, J = f.joints, s = f.sword, k = (a, b) => eio(clamp((t - a) / (b - a), 0, 1));
-  const walk = k(0, 1.7), moving = Math.sin(Math.PI * clamp(t / 1.7, 0, 1)), bow = k(1.75, 2.05) * (1 - k(2.25, 2.5));
-  const low = k(2.4, 3.0) * (1 - k(5.7, 6.4)), out = k(3.0, 4.35), raise = k(4.4, 5.0), swing = k(DRAW_AT, DRAW_AT + 0.45), guard = k(5.75, 6.4);
-  const step_ = walk * Math.PI * 4, bob = -Math.abs(Math.sin(step_)) * 1.2 * moving, breathe = Math.sin(t * 2.4) * 0.45 * (1 - low);
+  const show = k(0.15, 0.85), out = k(1.0, 2.1), raise = k(2.25, 2.95), swing = k(DRAW_AT, DRAW_AT + 0.45), guard = k(4.15, 4.75);
   const put = (n, x, y) => { if (!f.lost.has(n)) { const j = J[n]; j.x = j.px = x; j.y = j.py = y; } };
-  const lunge = swing * (1 - guard), hx = f.x + d * lunge * 6, hy = GROUND - lerp(23, 15, low) + bob;
-  const nx = hx + d * (lerp(1, 7, low) + bow * 7), ny = hy - 13 + breathe + bow * 3;
-  put('hip', hx, hy); put('neck', nx, ny); put('head', nx + d * (lerp(0.5, 2.5, low) + bow * 3), ny - 6 + low * 1.8 * (1 - out) + bow * 3);
-  for (const [side, sign, ph] of [['F', 1, 0], ['B', -1, Math.PI]]) {
-    const off = sign * lerp(6, sign > 0 ? 16 : 14, low) + Math.sin(step_ + ph) * 7 * moving, lift = Math.max(0, Math.cos(step_ + ph)) * 4 * moving;
-    const l = ik(hx, hy, f.x + d * off, GROUND - 2 - lift, 13, 13, -d); put('k' + side, l[0], l[1]); put('f' + side, l[2], l[3]); }
-  const back = Math.PI - 0.42, bx = Math.cos(back) * d, by = Math.sin(back), reach = k(2.5, 3.0);                                  // (bx, by): from hilt into the saya
-  let tx = lerp(hx + d * 7, hx + d * 4 - bx * 3, reach), ty = lerp(hy + 1, hy - 4 - by * 3, reach);                          // right hand finds the hilt
-  const to = (x, y, w) => { tx = lerp(tx, x, w); ty = lerp(ty, y, w); };
-  to(nx + d * 17, ny + 2, out); to(nx + d * 7, ny - 9, raise); to(nx + d * 17, ny + 8, swing); to(nx + d * 10, ny + 7, guard);
+  const nx = J.neck.x, ny = J.neck.y, hx = J.hip.x, hy = J.hip.y;                  // legs and torso stay in the game's own stance
+  // everything below is written facing right: [dx from neck, y]
+  const hip = [(hx - nx) * d + 3, hy - 3], mix2 = (p, q, w) => [lerp(p[0], q[0], w), lerp(p[1], q[1], w)];
+  const mouth = mix2(mix2(mix2(hip, [12, ny + 8], show), [11, ny + 13], out), hip, raise);
+  const hipA = Math.PI - 0.5, upA = 1.66;                                          // blade angle: hilt towards saya
+  const sayaA = lerp(lerp(hipA, upA, show), hipA, raise);
+  let hand = [mouth[0] - Math.cos(sayaA) * 3, mouth[1] - Math.sin(sayaA) * 3];
+  hand = mix2(mix2(mix2(mix2(hand, [14, ny - 14], out), [8, ny - 10], raise), [17, ny + 8], swing), [10, ny + 7], guard);
+  let a = out > 0 ? Math.atan2(mouth[1] - hand[1], mouth[0] - hand[0]) : sayaA;
+  a = lerp(lerp(lerp(a, -1.7, raise), 0.7, swing), -0.55, guard);
   const H = f.holder, O = H === 'F' ? 'B' : 'F';
-  // the left hand holds the saya mouth and draws it back as the blade comes free
-  const reachN = GUARD_OFF + BLADE * out, free = k(4.35, 4.8);
-  const mx = out > 0 ? lerp(tx + bx * reachN, hx - d * 5, free) : hx + d * 4, my = out > 0 ? lerp(ty + by * reachN, hy - 3, free) : hy - 4;
-  for (const [side, x, y, bend] of [[H, tx, ty, d], [O, mx, my, -d]]) { const e = ik(nx, ny, x, y, 10, 10, bend); put('e' + side, e[0], e[1]); put('h' + side, e[2], e[3]); }
-  let a = lerp(back, 4.38, raise); a = lerp(a, Math.PI * 2 + 0.75, swing); a = lerp(a, Math.PI * 2 - 0.55, guard);           // written facing right
-  s.sheath = out < 0.04; s.tuck = out < 1; s.pose = t < INTRO - 0.2; s.ang = s.des = d > 0 ? a : Math.PI - a; s.av = 0; s.prevStick = null; s.rest = 0;
-  const h = J['h' + H]; placeBlade(s, h.x, h.y); f.vx = 0;
-  if (out < 1) { s.tx = s.bx + Math.cos(s.ang) * BLADE * out; s.ty = s.by + Math.sin(s.ang) * BLADE * out; }                  // only what has left the saya shows
-  s.saya = { x: out > 0 && out < 1 ? h.x + bx * reachN : mx, y: out > 0 && out < 1 ? h.y + by * reachN : my, a: d > 0 ? back : Math.PI - back };
+  for (const [side, p, bend] of [[H, hand, d], [O, mouth, -d]]) { const e = ik(nx, ny, nx + d * p[0], p[1], 10, 10, bend); put('e' + side, e[0], e[1]); put('h' + side, e[2], e[3]); }
+  const face = q => d > 0 ? q : Math.PI - q, h = J['h' + H];
+  s.sheath = out < 0.03; s.pose = t < INTRO - 0.2; s.ang = s.des = face(a); s.av = 0; s.prevStick = null; s.rest = 0;
+  placeBlade(s, h.x, h.y); f.vx = 0;
+  if (raise < 1) {      // only what has left the saya shows
+    const m = J['h' + O], free = Math.max(0, hyp(m.x - h.x, m.y - h.y) - GUARD_OFF), len = out < 1 ? Math.min(BLADE, free) : lerp(Math.min(BLADE, free), BLADE, raise);
+    s.tx = s.bx + Math.cos(s.ang) * len; s.ty = s.by + Math.sin(s.ang) * len; }
+  const m = J['h' + O], sa = out > 0 && raise === 0 ? s.ang : face(sayaA);
+  s.saya = { x: m.x, y: m.y, a: sa };
 }
 function drawIntroFx(c) {      // the crescent left behind by each draw
   if (!duel || duel.intro == null || TUT || TRAIN) return;
@@ -2857,8 +2851,8 @@ function introTick() {
   step(match, [idle, idle]);
   match.fighters.forEach((f, i) => { introPose(f, t - i * 0.12); recordTrail(f);
     const hit = at => t0 < at + i * 0.12 && t >= at + i * 0.12, spark = (x, y, n, vx, vy, life, col) => { for (let j = 0; j < n; j++) gore.emit('spark', x, y, vx(), vy(), life, col); };
-    if (hit(4.3)) spark(f.sword.tx, f.sword.ty, 5, () => (Math.random() - 0.5) * 40, () => (Math.random() - 0.5) * 40, 0.25, '#ffffff');
-    if (hit(3.0)) audio.play('slotTick', f.x, 0.5);
+    if (hit(2.1)) spark(f.sword.tx, f.sword.ty, 5, () => (Math.random() - 0.5) * 40, () => (Math.random() - 0.5) * 40, 0.25, '#ffffff');
+    if (hit(1.0)) audio.play('slotTick', f.x, 0.5);
     if (hit(DRAW_AT + 0.3)) { audio.play('slotTick', f.x, 1);
       spark(f.x + f.face * 20, GROUND - 24, 20, () => f.face * (40 + Math.random() * 190), () => (Math.random() - 0.7) * 100, 0.4, '#fff3c0');
       spark(f.x, GROUND - 1, 24, () => (Math.random() - 0.5) * 150, () => -Math.random() * 45, 0.6, '#b9ad96'); }
@@ -2866,7 +2860,7 @@ function introTick() {
   if (t >= INTRO) introEnd();
 }
 function introEnd() {
-  duel.intro = null; match.fighters.forEach(f => { if (f.mark != null) { f.x = f.mark; f.mark = null; } f.sword.pose = f.sword.sheath = f.sword.tuck = false; });
+  duel.intro = null; match.fighters.forEach(f => { f.sword.pose = f.sword.sheath = false; });
   input.active = screen === 'duel'; duel.ai.wait = 0.9;      // a beat before the enemy commits
 }
 function drawIntro() {
@@ -2874,9 +2868,8 @@ function drawIntro() {
   const full = (y0, y1, col) => { vx.fillStyle = col; vx.fillRect(0, y0, W0, y1 - y0); };     // whole screen, not just the 16:9 UI area
   full(0, ui.Y(bar), '#000'); full(ui.Y(360 - bar), H0, '#000');
   const fade = clamp(1 - t / 0.8, 0, 1); if (fade) full(0, H0, `rgba(0,0,0,${fade})`);
-  if (t > 0.7 && t < 3.1) { ui.label(env.env.name, 320, 66, 2.4, '#e9e2d0'); ui.label(`VS  ${duel.persona.toUpperCase()}`, 320, 88, 1.6, '#ff8088'); }
-  const flash = t > DRAW_AT ? clamp(1 - (t - DRAW_AT) / 0.25, 0, 1) * 0 : 0; if (flash) full(0, H0, `rgba(255,255,255,${flash * 0.6})`);
-  if (t > 6.0) ui.label('FIGHT', 320, 100, 4.5, '#ffd27a');
+  if (t > 0.3 && t < 2.8) { ui.label(env.env.name, 320, 66, 2.4, '#e9e2d0'); ui.label(`VS  ${duel.persona.toUpperCase()}`, 320, 88, 1.6, '#ff8088'); }
+  if (t > 4.3) ui.label('FIGHT', 320, 100, 4.5, '#ffd27a');
 }
 function trainSpawn() {
   const P = match.fighters[0];
