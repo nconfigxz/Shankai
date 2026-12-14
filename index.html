@@ -2803,43 +2803,46 @@ function startDuel() {
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel'); duel.intro = 0; input.active = false;
 }
 // ── opening cutscene: both samurai draw before anyone may move (duels only, not tutorial or training)
-const INTRO = 5.8, DRAW_AT = 3.35;
-// walk in, bow, sink into the draw stance, cut, spin the blade clean, settle into guard
+const INTRO = 6.7, DRAW_AT = 5.1;      // DRAW_AT: the downward swing
+// walk in, bow, slide the blade slowly out of its saya, raise it, one slow swing, back to the ready stance
 function introPose(f, t) {
   if (!f.holder) return;
   if (f.mark == null) f.mark = f.x;
   const d = f.face, J = f.joints, s = f.sword, k = (a, b) => eio(clamp((t - a) / (b - a), 0, 1));
   const walk = k(0, 1.7), moving = Math.sin(Math.PI * clamp(t / 1.7, 0, 1)), bow = k(1.75, 2.05) * (1 - k(2.25, 2.5));
-  const low = k(2.4, 3.1) * (1 - k(4.7, 5.4)), cut = k(DRAW_AT, DRAW_AT + 0.11), spin = k(4.15, 4.6), guard = k(4.8, 5.5);
-  f.x = f.mark - d * 56 * (1 - walk);
+  const low = k(2.4, 3.0) * (1 - k(5.7, 6.4)), out = k(3.0, 4.35), raise = k(4.4, 5.0), swing = k(DRAW_AT, DRAW_AT + 0.45), guard = k(5.75, 6.4);
   const step_ = walk * Math.PI * 4, bob = -Math.abs(Math.sin(step_)) * 1.2 * moving, breathe = Math.sin(t * 2.4) * 0.45 * (1 - low);
   const put = (n, x, y) => { if (!f.lost.has(n)) { const j = J[n]; j.x = j.px = x; j.y = j.py = y; } };
-  const lunge = cut * (1 - guard), hx = f.x + d * lunge * 6, hy = GROUND - lerp(23, 15, low) + bob;
+  const lunge = swing * (1 - guard), hx = f.x + d * lunge * 6, hy = GROUND - lerp(23, 15, low) + bob;
   const nx = hx + d * (lerp(1, 7, low) + bow * 7), ny = hy - 13 + breathe + bow * 3;
-  put('hip', hx, hy); put('neck', nx, ny); put('head', nx + d * (lerp(0.5, 2.5, low) + bow * 3), ny - 6 + low * 1.8 * (1 - cut) + bow * 3);
+  put('hip', hx, hy); put('neck', nx, ny); put('head', nx + d * (lerp(0.5, 2.5, low) + bow * 3), ny - 6 + low * 1.8 * (1 - out) + bow * 3);
   for (const [side, sign, ph] of [['F', 1, 0], ['B', -1, Math.PI]]) {
     const off = sign * lerp(6, sign > 0 ? 16 : 14, low) + Math.sin(step_ + ph) * 7 * moving, lift = Math.max(0, Math.cos(step_ + ph)) * 4 * moving;
     const l = ik(hx, hy, f.x + d * off, GROUND - 2 - lift, 13, 13, -d); put('k' + side, l[0], l[1]); put('f' + side, l[2], l[3]); }
-  const mx = hx + d * 4, my = hy - 4, reach = k(2.45, 3.05), tremble = t > 2.9 && t < DRAW_AT ? Math.sin(t * 70) * 0.35 : 0;
-  let tx = lerp(mx + d * 3, mx + d * 5, reach) + tremble, ty = lerp(my + 5, my - 2, reach);                              // left hand rests on the sheath, right finds the hilt
+  const back = Math.PI - 0.42, bx = Math.cos(back) * d, by = Math.sin(back), reach = k(2.5, 3.0);                                  // (bx, by): from hilt into the saya
+  let tx = lerp(hx + d * 7, hx + d * 4 - bx * 3, reach), ty = lerp(hy + 1, hy - 4 - by * 3, reach);                          // right hand finds the hilt
   const to = (x, y, w) => { tx = lerp(tx, x, w); ty = lerp(ty, y, w); };
-  to(nx + d * 18, ny + 1, cut); to(nx + d * 11, ny + 6, spin); to(nx + d * 10, ny + 7, guard);
+  to(nx + d * 17, ny + 2, out); to(nx + d * 7, ny - 9, raise); to(nx + d * 17, ny + 8, swing); to(nx + d * 10, ny + 7, guard);
   const H = f.holder, O = H === 'F' ? 'B' : 'F';
-  for (const [side, x, y, bend] of [[H, tx, ty, d], [O, lerp(mx, hx - d * 5, cut * (1 - guard)) + tremble, lerp(my + (1 - reach) * 2, hy - 2, cut * (1 - guard)), -d]]) {
-    const e = ik(nx, ny, x, y, 10, 10, bend); put('e' + side, e[0], e[1]); put('h' + side, e[2], e[3]); }
-  const back = Math.PI - 0.42; let a = lerp(back, -0.35, cut); a = lerp(a, 0.9, k(3.8, 4.15)); a += spin * Math.PI * 2; a = lerp(a, -0.55 + Math.PI * 2 * spin, guard);   // written facing right
-  s.sheath = cut < 0.3; s.pose = t < 5.55; s.ang = s.des = d > 0 ? a : Math.PI - a; s.av = 0; s.prevStick = null; s.rest = 0;
-  s.saya = { x: mx, y: my, a: d > 0 ? back : Math.PI - back }; const h = J['h' + H]; placeBlade(s, h.x, h.y); f.vx = 0;
+  // the left hand holds the saya mouth and draws it back as the blade comes free
+  const reachN = GUARD_OFF + BLADE * out, free = k(4.35, 4.8);
+  const mx = out > 0 ? lerp(tx + bx * reachN, hx - d * 5, free) : hx + d * 4, my = out > 0 ? lerp(ty + by * reachN, hy - 3, free) : hy - 4;
+  for (const [side, x, y, bend] of [[H, tx, ty, d], [O, mx, my, -d]]) { const e = ik(nx, ny, x, y, 10, 10, bend); put('e' + side, e[0], e[1]); put('h' + side, e[2], e[3]); }
+  let a = lerp(back, 4.38, raise); a = lerp(a, Math.PI * 2 + 0.75, swing); a = lerp(a, Math.PI * 2 - 0.55, guard);           // written facing right
+  s.sheath = out < 0.04; s.pose = t < INTRO - 0.2; s.ang = s.des = d > 0 ? a : Math.PI - a; s.av = 0; s.prevStick = null; s.rest = 0;
+  const h = J['h' + H]; placeBlade(s, h.x, h.y); f.vx = 0;
+  if (out < 1) { s.tx = s.bx + Math.cos(s.ang) * BLADE * out; s.ty = s.by + Math.sin(s.ang) * BLADE * out; }                  // only what has left the saya shows
+  s.saya = { x: out > 0 && out < 1 ? h.x + bx * reachN : mx, y: out > 0 && out < 1 ? h.y + by * reachN : my, a: d > 0 ? back : Math.PI - back };
 }
 function drawIntroFx(c) {      // the crescent left behind by each draw
   if (!duel || duel.intro == null || TUT || TRAIN) return;
   match.fighters.forEach((f, i) => {
-    const age = duel.intro - i * 0.12 - DRAW_AT - 0.05; if (age < 0 || age > 0.5) return;
-    const d = f.face, n = f.joints.neck, fade = 1 - age / 0.5, sweep = eio(clamp(age / 0.1, 0, 1));
+    const age = duel.intro - i * 0.12 - DRAW_AT - 0.1; if (age < 0 || age > 0.7) return;
+    const d = f.face, n = f.joints.neck, fade = 1 - age / 0.7, sweep = eio(clamp(age / 0.35, 0, 1));
     c.save(); c.lineCap = 'round';
     for (const [r, w, col, al] of [[30, 5, '#9fdcff', 0.35], [31, 2.4, '#ffffff', 0.9], [25, 1, '#ffffff', 0.5]]) {
       c.globalAlpha = al * fade; c.strokeStyle = col; c.lineWidth = w * fade; c.beginPath();
-      for (let j = 0; j <= 14; j++) { const a = lerp(2.3, -0.75, j / 14 * sweep), x = n.x + d * Math.cos(a) * r, y = n.y + 4 + Math.sin(a) * r * 0.62; j ? c.lineTo(x, y) : c.moveTo(x, y); }
+      for (let j = 0; j <= 14; j++) { const a = lerp(-1.9, 0.75, j / 14 * sweep), x = n.x + d * Math.cos(a) * r, y = n.y + 4 + Math.sin(a) * r * 0.62; j ? c.lineTo(x, y) : c.moveTo(x, y); }
       c.stroke(); }
     c.restore();
   });
@@ -2850,11 +2853,12 @@ function introTick() {
   step(match, [idle, idle]);
   match.fighters.forEach((f, i) => { introPose(f, t - i * 0.12); recordTrail(f);
     const hit = at => t0 < at + i * 0.12 && t >= at + i * 0.12, spark = (x, y, n, vx, vy, life, col) => { for (let j = 0; j < n; j++) gore.emit('spark', x, y, vx(), vy(), life, col); };
-    if (hit(3.0)) spark(f.joints.hip.x + f.face * 8, f.joints.hip.y - 6, 5, () => (Math.random() - 0.5) * 40, () => (Math.random() - 0.5) * 40, 0.25, '#ffffff');
-    if (hit(DRAW_AT)) { audio.play('slotTick', f.x, 1); gore.stop = 0.06;
+    if (hit(4.3)) spark(f.sword.tx, f.sword.ty, 5, () => (Math.random() - 0.5) * 40, () => (Math.random() - 0.5) * 40, 0.25, '#ffffff');
+    if (hit(3.0)) audio.play('slotTick', f.x, 0.5);
+    if (hit(DRAW_AT + 0.3)) { audio.play('slotTick', f.x, 1);
       spark(f.x + f.face * 20, GROUND - 24, 20, () => f.face * (40 + Math.random() * 190), () => (Math.random() - 0.7) * 100, 0.4, '#fff3c0');
       spark(f.x, GROUND - 1, 24, () => (Math.random() - 0.5) * 150, () => -Math.random() * 45, 0.6, '#b9ad96'); }
-    if (hit(4.6)) audio.play('slotTick', f.x, 0.6); });
+    });
   if (t >= INTRO) introEnd();
 }
 function introEnd() {
@@ -2867,8 +2871,8 @@ function drawIntro() {
   full(0, ui.Y(bar), '#000'); full(ui.Y(360 - bar), H0, '#000');
   const fade = clamp(1 - t / 0.8, 0, 1); if (fade) full(0, H0, `rgba(0,0,0,${fade})`);
   if (t > 0.7 && t < 3.1) { ui.label(env.env.name, 320, 66, 2.4, '#e9e2d0'); ui.label(`VS  ${duel.persona.toUpperCase()}`, 320, 88, 1.6, '#ff8088'); }
-  const flash = t > DRAW_AT ? clamp(1 - (t - DRAW_AT) / 0.25, 0, 1) : 0; if (flash) full(0, H0, `rgba(255,255,255,${flash * 0.6})`);
-  if (t > 5.1) ui.label('FIGHT', 320, 100, 4.5, '#ffd27a');
+  const flash = t > DRAW_AT ? clamp(1 - (t - DRAW_AT) / 0.25, 0, 1) * 0 : 0; if (flash) full(0, H0, `rgba(255,255,255,${flash * 0.6})`);
+  if (t > 6.0) ui.label('FIGHT', 320, 100, 4.5, '#ffd27a');
 }
 function trainSpawn() {
   const P = match.fighters[0];
