@@ -2778,6 +2778,7 @@ input.onDown = () => { audio.unlock(); bgmSync(); };
 input.onTap = (x, y) => {
   if (screen === 'boot') { ui.tap(x, y); return; }
   if (TUT) { const f = input.layout.fs; if (!isFs && f && Math.hypot(x - f.x, y - f.y) < f.r * 1.7) enterFs(); else ui.tap(x, y); return; }
+  if (screen === 'duel' && duel.intro > 0.8 && !TRAIN) { introEnd(); return; }   // tap to skip
   if (screen === 'duel') { const f = input.layout.fs; if (!isFs && f && Math.hypot(x - f.x, y - f.y) < f.r * 1.7) { enterFs(); return; } const p = input.layout.pause; if (Math.hypot(x - p.x, y - p.y) < p.r * 1.6) go('pause'); return; }
   ui.tap(x, y);
 };
@@ -2799,7 +2800,47 @@ function startDuel() {
   match = createWorld(data.run.carry, null);
   applyStyle(data.look); dress(match.fighters[0], data.look); dress(match.fighters[1], duel.look);
   match.fighters[0].stain = data.run.carry?.wounds.length ? 0.4 : 0;
-  endT = 0; acc = 0; Sk.reset(); store(data); go('duel');
+  endT = 0; acc = 0; Sk.reset(); store(data); go('duel'); duel.intro = 0; input.active = false;
+}
+// ── opening cutscene: both samurai draw before anyone may move (duels only, not tutorial or training)
+const INTRO = 5;
+function introPose(f, t) {
+  if (!f.holder) return;
+  const d = f.face, J = f.joints, s = f.sword, k = (a, b) => eio(clamp((t - a) / (b - a), 0, 1));
+  const low = k(1.2, 2.3) * (1 - k(3.9, 4.7)), cut = k(2.65, 2.8), flick = k(3.5, 3.65), guard = k(4.0, 4.8), breathe = Math.sin(t * 2.6) * 0.5 * (1 - low);
+  const put = (n, x, y) => { if (!f.lost.has(n)) { const j = J[n]; j.x = j.px = x; j.y = j.py = y; } };
+  const hx = f.x + d * (cut * 3 * (1 - guard)), hy = GROUND - lerp(23, 16, low), nx = hx + d * lerp(1, 7, low), ny = hy - 13 + breathe;
+  put('hip', hx, hy); put('neck', nx, ny); put('head', nx + d * lerp(0.5, 2.5, low), ny - 6 + low * 1.5 * (1 - cut));      // head bows, then lifts
+  for (const [side, off] of [['F', lerp(6, 14, low)], ['B', -lerp(6, 13, low)]]) { const l = ik(hx, hy, f.x + d * off, GROUND - 2, 13, 13, -d); put('k' + side, l[0], l[1]); put('f' + side, l[2], l[3]); }
+  const mx = hx + d * 4, my = hy - 4, reach = k(0.9, 1.7);
+  let tx = lerp(nx + d * 3, mx + d * 5, reach), ty = lerp(ny + 11, my - 2, reach);                                          // hand finds the hilt
+  tx = lerp(tx, nx + d * 17, cut); ty = lerp(ty, ny + 3, cut);                                                              // draw cut
+  tx = lerp(tx, nx + d * 12, flick); ty = lerp(ty, ny + 11, flick); tx = lerp(tx, nx + d * 10, guard); ty = lerp(ty, ny + 7, guard);
+  const H = f.holder, O = H === 'F' ? 'B' : 'F';
+  for (const [side, x, y, bend] of [[H, tx, ty, d], [O, lerp(mx, hx - d * 3, cut), lerp(my + (1 - reach) * 4, hy - 3, cut), -d]]) { const e = ik(nx, ny, x, y, 10, 10, bend); put('e' + side, e[0], e[1]); put('h' + side, e[2], e[3]); }
+  const back = Math.PI - 0.42; let a = lerp(back, -0.12, cut); a = lerp(a, 1.0, flick); a = lerp(a, -0.55, guard);           // angles written facing right
+  s.sheath = cut < 0.3; s.pose = t < 4.85; s.ang = s.des = d > 0 ? a : Math.PI - a; s.av = 0; s.prevStick = null; s.rest = 0;
+  s.saya = { x: mx, y: my, a: d > 0 ? back : Math.PI - back }; const h = J['h' + H]; placeBlade(s, h.x, h.y); f.vx = 0;
+}
+function introTick() {
+  const t0 = duel.intro, t = duel.intro += DT, idle = { mx: 0, my: 0, sx: 0, sy: 0, parry: false };
+  input.active = false; input.sample();
+  step(match, [idle, idle]);
+  match.fighters.forEach((f, i) => { introPose(f, t - i * 0.12); recordTrail(f);
+    const at = 2.65 + i * 0.12; if (t0 < at && t >= at) { audio.play('slotTick', f.x, 1); for (let n = 0; n < 14; n++) gore.emit('spark', f.x + f.face * 16, GROUND - 28, f.face * (40 + Math.random() * 160), (Math.random() - 0.7) * 90, 0.35, n % 2 ? '#fff3c0' : '#ffffff'); } });
+  if (t >= INTRO) introEnd();
+}
+function introEnd() {
+  duel.intro = null; match.fighters.forEach(f => { f.sword.pose = f.sword.sheath = false; });
+  input.active = screen === 'duel'; duel.ai.wait = 0.9;      // a beat before the enemy commits
+}
+function drawIntro() {
+  const t = duel.intro, bar = 46 * eio(clamp(t / 0.5, 0, 1)) * eio(clamp((INTRO - t) / 0.45, 0, 1));
+  ui.box(0, 0, 640, bar, '#000'); ui.box(0, 360 - bar, 640, bar + 4, '#000');
+  const fade = clamp(1 - t / 0.8, 0, 1); if (fade) ui.box(0, 0, 640, 364, `rgba(0,0,0,${fade})`);
+  if (t > 0.6 && t < 2.6) { ui.label(env.env.name, 320, 66, 2.4, '#e9e2d0'); ui.label(`VS  ${duel.persona.toUpperCase()}`, 320, 88, 1.6, '#ff8088'); }
+  const flash = t > 2.65 ? clamp(1 - (t - 2.65) / 0.25, 0, 1) : 0; if (flash) ui.box(0, 0, 640, 364, `rgba(255,255,255,${flash * 0.6})`);
+  if (t > 4.3) ui.label('FIGHT', 320, 100, 4.5, '#ffd27a');
 }
 function trainSpawn() {
   const P = match.fighters[0];
@@ -2859,6 +2900,7 @@ function pump(events) {
   }
 }
 function tick() {
+  if (duel.intro != null && !TUT && !TRAIN) { introTick(); return; }
   const [P, E] = match.fighters;
   const events = step(match, Sk.ctl(input.sample(), duel.ai, E, P));
   for (const fx of [() => Sk.post(events), () => pump(events), () => match.fighters.forEach(recordTrail), () => Sk.worldUpdate()]) try { fx(); } catch (e) { console.error(e); }
@@ -3543,6 +3585,8 @@ function drawUI() {
     if (data.run?.carry) injuries(data.run.carry.regions).slice(0, 5).forEach((s, i) => ui.label(s, 10, 10 + i * 12, 1.4, '#ff8088', 'left'));
   } else if (screen === 'duel' && TUT) {
     drawControls(); Sk.drawScreen(); TUT.draw(uiDt);
+  } else if (screen === 'duel' && duel.intro != null && !TUT && !TRAIN) {
+    drawIntro();
   } else if (screen === 'duel') {
     drawControls();
     ui.label(TRAIN ? `KILLS ${TRAIN.kills}` : `STREAK ${data.run?.wins ?? 0}`, 8, 6, 1.6, '#e9e2d0', 'left'); ui.label(TRAIN ? 'TRAINING' : duel.persona, 632, 6, 1.6, '#e9e2d0', 'right'); ui.label(env.env.name, 632, 18, 1.1, '#b9b2c2', 'right');
