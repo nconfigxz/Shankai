@@ -2349,15 +2349,15 @@ function paint(c, f, look, wind) {
   const shape = (list, col) => poly(c, list.map(([u, k]) => TP(u, k)), col);
 
   if ((look.hair === 1 || look.hair === 5) && !L.has('head')) strand(c, chain(f, 'hair', J.head.x - face * 5, J.head.y - 1, look.hair === 5 ? 5 : 6, 3.2, wind), 2.4, 0.7, tones(HAIR[look.hairColor])[1]);
+  // saya behind the whole body, far limbs included
+  const sA = { x: h.x, y: h.y - 2 }, sB = { x: h.x - face * 17, y: h.y + 8 + Math.sin(t * 2.1) * 0.6 };
+  if (f.sword.pose) { const q = f.sword.saya, at = l => ({ x: q.x + Math.cos(q.a) * l, y: q.y + Math.sin(q.a) * l }); Object.assign(sA, at(0)); Object.assign(sB, at(24)); }
+  cap(c, sA.x, sA.y, sB.x, sB.y, 1.6, '#2a1418', 1.1); cap(c, sA.x, sA.y - 1, sB.x, sB.y - 1, 0.5, '#7a3038'); cap(c, sB.x, sB.y, sB.x, sB.y, 1.2, '#75602f');
   arm('B', true); leg('B', true);
   if (look.outer === 1) strand(c, chain(f, 'tail', h.x - face * 3, h.y - 6, 4, 4.5, wind), 5, 3.6, Ct[0]);
 
   if (look.outer === 4 && !L.has('neck')) { const ch = chain(f, 'cape', top.x - face * 3, top.y + 1, 5, 5, wind); strand(c, ch, 3.5, 6, '#2e2619'); strand(c, ch, 1.5, 2.5, '#463a26'); }
   if (look.accessory === 4 && !L.has('neck')) spareSheath(c, TP(0.85, 7), TP(0.05, -13));
-  // saya behind the body
-  const sA = { x: h.x, y: h.y - 2 }, sB = { x: h.x - face * 17, y: h.y + 8 + Math.sin(t * 2.1) * 0.6 };
-  if (f.sword.pose) { const q = f.sword.saya, at = l => ({ x: q.x + Math.cos(q.a) * l, y: q.y + Math.sin(q.a) * l }); Object.assign(sA, at(0)); Object.assign(sB, at(24)); }
-  cap(c, sA.x, sA.y, sB.x, sB.y, 1.6, '#2a1418', 1.1); cap(c, sA.x, sA.y - 1, sB.x, sB.y - 1, 0.5, '#7a3038'); cap(c, sB.x, sB.y, sB.x, sB.y, 1.2, '#75602f');
 
   const [gSode, gCoat, gBanner, , , gFur] = gearOf(look), lost = L.has('neck');
   if (gBanner && !lost) { const a = TP(0.7, -6), z = [top.x - face * 9, top.y - 22]; cap(c, a[0], a[1], z[0], z[1], 0.6, '#1c1712'); poly(c, [[z[0], z[1]], [z[0] - face * 8, z[1] + 1], [z[0] - face * 7, z[1] + 15], [z[0] + face, z[1] + 14]], Ct[1]); cap(c, z[0] - face * 4, z[1] + 3, z[0] - face * 3.5, z[1] + 12, 0.6, '#7a141c'); }
