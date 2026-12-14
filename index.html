@@ -2821,9 +2821,9 @@ function startDuel() {
   if (!data.run) data.run = newRun((Date.now() % 1e9) | 0);
   duel = nextDuel(data.run); loadScene(duel.env);
   match = createWorld(data.run.carry, null);
-  // every customise option is rolled fresh for both fighters each fight; the saved look is untouched
+  // the bot rolls every customise option fresh each fight; the player keeps their own look
   const fit = base => { const l = { ...base }; for (const [key, , list] of OPTIONS) l[key] = Math.random() * list.length | 0; l._s = l.samurai; return l; };
-  applyStyle(data.look); dress(match.fighters[0], fit(data.look)); dress(match.fighters[1], duel.look = fit(duel.look));
+  applyStyle(data.look); dress(match.fighters[0], data.look); dress(match.fighters[1], duel.look = fit(duel.look));
   match.fighters[0].stain = data.run.carry?.wounds.length ? 0.4 : 0;
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel'); duel.intro = 0; input.active = false;
 }
