@@ -2087,6 +2087,30 @@ const BLADES = [
 ];
 const bladeOf = look => BLADES[((look && (look.sword != null ? look.sword : look.blade)) || 0) % 100] || BLADES[0];
 
+// saya: one per blade. Curve and width follow the blade; lacquer (ones digit) and fittings (tens digit) make all 100 distinct.
+const LACQUER = ['#2a1418', '#16161c', '#6e1a20', '#1d2748', '#26402c', '#4a2e1a', '#3b2048', '#14474a', '#8a7a5c', '#3c4048'];
+function drawSaya(c, look, a, ang, len, fc) {
+  const id = ((look && (look.sword != null ? look.sword : look.blade)) || 0) % 100, bd = bladeOf(look), trim = bd[5];
+  const col = LACQUER[id % 10], kind = id / 10 | 0, r = 0.75 + bd[1] * 0.8;
+  const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx, es = nx * fc >= 0 ? 1 : -1;
+  const at = (u, o = 0) => { const k = -Math.sin(u * Math.PI) * len * bd[0] * es + o; return [a.x + dx * len * u + nx * k, a.y + dy * len * u + ny * k]; };
+  const line = (u, v, w, color, o = 0) => { const p = at(u, o), q = at(v, o); cap(c, p[0], p[1], q[0], q[1], w, color); };
+  const run = (w, color, o) => { for (let i = 0; i < 8; i++) line(i / 8, (i + 1) / 8, w, color, o); };
+  const band = (u, color, w = 0.7) => { const p = at(u, r), q = at(u, -r); cap(c, p[0], p[1], q[0], q[1], w, color); };
+  run(r + 0.35, '#0c080a'); run(r, col); run(0.4, mx(col, '#ffffff', 0.3), -es * r * 0.5);
+  band(0.03, trim, 0.9);                                                          // koiguchi (mouth)
+  line(0.92, 1, r + 0.15, trim);                                                  // kojiri (tip cap)
+  if (kind === 1) { band(0.35, trim); band(0.65, trim); }
+  else if (kind === 2) for (let u = 0.14; u < 0.34; u += 0.06) band(u, '#a8323c', 0.5);       // sageo cord wrap
+  else if (kind === 3) line(0.72, 1, r + 0.2, '#b8913a');
+  else if (kind === 4) for (let u = 0.2; u < 0.85; u += 0.13) { const p = at(u); rect(c, p[0], p[1], 1, 1, '#d8c070'); }
+  else if (kind === 5) run(0.35, '#c9a24a');
+  else if (kind === 6) for (let u = 0.15; u < 0.85; u += 0.1) band(u, mx(col, '#000000', 0.45), 0.35);
+  else if (kind === 7) { band(0.25, '#e8e2d0', 1); band(0.33, '#e8e2d0', 0.4); }
+  else if (kind === 8) line(0, 0.28, r + 0.15, mx(col, '#c8ccd4', 0.55));
+  else if (kind === 9) { band(0.5, '#b8913a', 1.1); line(0.8, 1, r + 0.3, '#2c3038'); }
+}
+
 function drawSword(c, s, look, blood, fc = 1, rest = 0) {
   const dx = Math.cos(s.ang), dy = Math.sin(s.ang); let nx = -dy, ny = dx;
   const bd = bladeOf(look), curve = bd[0], wd0 = bd[1], steel = bd[2], edge = bd[3], handle = bd[4], guard = bd[5];
@@ -2350,9 +2374,8 @@ function paint(c, f, look, wind) {
 
   if ((look.hair === 1 || look.hair === 5) && !L.has('head')) strand(c, chain(f, 'hair', J.head.x - face * 5, J.head.y - 1, look.hair === 5 ? 5 : 6, 3.2, wind), 2.4, 0.7, tones(HAIR[look.hairColor])[1]);
   // saya behind the whole body, far limbs included
-  const sA = { x: h.x, y: h.y - 2 }, sB = { x: h.x - face * 17, y: h.y + 8 + Math.sin(t * 2.1) * 0.6 };
-  if (f.sword.pose) { const q = f.sword.saya, at = l => ({ x: q.x + Math.cos(q.a) * l, y: q.y + Math.sin(q.a) * l }); Object.assign(sA, at(0)); Object.assign(sB, at(24)); }
-  cap(c, sA.x, sA.y, sB.x, sB.y, 1.6, '#2a1418', 1.1); cap(c, sA.x, sA.y - 1, sB.x, sB.y - 1, 0.5, '#7a3038'); cap(c, sB.x, sB.y, sB.x, sB.y, 1.2, '#75602f');
+  const q = f.sword.pose ? f.sword.saya : null;
+  drawSaya(c, look, q || { x: h.x, y: h.y - 2 }, q ? q.a : Math.atan2(10 + Math.sin(t * 2.1) * 0.6, -face * 17), q ? 27 : 24, face);
   arm('B', true); leg('B', true);
   if (look.outer === 1) strand(c, chain(f, 'tail', h.x - face * 3, h.y - 6, 4, 4.5, wind), 5, 3.6, Ct[0]);
 
