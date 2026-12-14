@@ -205,9 +205,10 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
   const guardExt = 10 + (lerp(8, 18, clamp((m - 0.22) / 0.78, 0, 1)) - 10) * w;
   s._lowT = (s._lowT || 9) + DT; if (m < 0.35) s._lowT = 0;
   let trig = ctl.slash && SLASHES[ctl.slash] ? ctl.slash : null;
-  if (!trig && match && match.fighters[0] === f && m > 0.05) {
-    const sang = Math.atan2(ctl.sy, ctl.sx);
-    if (m >= 0.68 && (s._pm || 0) < 0.68 && s._lowT <= 0.16) trig = slashSector(ctl.sx, ctl.sy, face);
+  const rear = Math.abs(rawA) > 2.0;                          // a stick held behind never starts a cut
+  if (!trig && match && match.fighters[0] === f && m > 0.05 && !rear) {
+    const sang = Math.atan2(ctl.sy, ctl.sx), vrad = (m - (s._pm || 0)) / DT;
+    if (m >= 0.68 && (s._pm || 0) < 0.68 && s._lowT <= 0.16 && vrad > 2.4) trig = slashSector(ctl.sx, ctl.sy, face);
     else if (m > 0.6 && s._sec && s._sec !== slashSector(ctl.sx, ctl.sy, face) && Math.abs(wrap(sang - s._sang)) > Math.max(0.18, 9 * DT)) trig = slashSector(ctl.sx, ctl.sy, face);
     if (m > 0.5) { s._sang = sang; s._sec = slashSector(ctl.sx, ctl.sy, face); }
   }
