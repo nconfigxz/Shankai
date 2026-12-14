@@ -180,22 +180,29 @@ function driveSword(s, ctl, ges, face, strength, brace, near = 0) {
 // POV angles: 0 = toward the foe, -PI/2 = up, +PI/2 = down, PI = behind the fighter.
 // Stick up = rising cut, stick down = overhead chop, stick to POV-left = sweep from centre to behind, stick right (forward) = sweep from behind to the front.
 const SLASHES = {
-  up:    { a0: 0.95,  a1: -2.05, h0: [11, 9],   h1: [0, -12],  wind: 0.13, strike: 0.16 },
-  down:  { a0: -2.5,  a1: 1.05,  h0: [-3, -13], h1: [11, 8],   wind: 0.14, strike: 0.17 },
-  left:  { a0: -0.15, a1: -2.9,  h0: [12, 2],   h1: [-9, -8],  wind: 0.12, strike: 0.16 },
-  right: { a0: 2.95,  a1: 0.1,   h0: [-10, 7],  h1: [12, 3],   wind: 0.12, strike: 0.15 },
+  up:    { a0: 0.92,  a1: -2.02, h0: [11, 9],   h1: [1, -12],  c: [12, 0],  wind: 0.12, strike: 0.15 },
+  down:  { a0: -2.42, a1: 1.02,  h0: [-2, -13], h1: [12, 8],   c: [9, -10], wind: 0.13, strike: 0.16 },
+  left:  { a0: -0.18, a1: -2.86, h0: [12, 2],   h1: [-8, -9],  c: [11, -8], wind: 0.12, strike: 0.15 },
+  right: { a0: 2.92,  a1: 0.12,  h0: [-10, 7],  h1: [12, 3],   c: [-9, -3], wind: 0.11, strike: 0.14 },
 };
-const SLASH_RECOVER = 0.3;
+const SLASH_HOLD = 0.05, SLASH_RECOVER = 0.32;
 const slashSector = (sx, sy, face) => { const a = Math.atan2(sy, sx * face); return a <= -0.785 && a >= -2.356 ? 'up' : a >= 0.785 && a <= 2.356 ? 'down' : a >= -0.785 && a <= 0.785 ? 'right' : 'left'; };
 const toLocalA = (ang, face) => face > 0 ? wrap(ang) : wrap(Math.PI - ang);
 const toScreenA = (ang, face) => face > 0 ? ang : Math.PI - ang;
+// The stick steers the blade only in front of the fighter. Pulled straight back it holds the guard.
+const GUARD_ARC = 1.2;
+const bez2 = (p0, p1, p2, u) => { const v = 1 - u; return [v * v * p0[0] + 2 * v * u * p1[0] + u * u * p2[0], v * v * p0[1] + 2 * v * u * p1[1] + u * u * p2[1]]; };
 function driveBlade(f, ctl, strength, brace, near = 0) {
   const s = f.sword, face = f.face;
   const m = hyp(ctl.sx, ctl.sy);
-  const stickLocal = m > 0.05 ? Math.atan2(ctl.sy, ctl.sx * face) : 0;
-  const guardLocal = m > 0.3 ? stickLocal : restAngle(1, f.ges, near);
-  const guardHand = m > 0.3 ? [Math.cos(stickLocal) * 4, Math.sin(stickLocal) * 4 + 4] : [4, 6];
-  const guardExt = m > 0.3 ? lerp(8, 18, clamp((m - 0.22) / 0.78, 0, 1)) : 10;
+  const rawA = m > 0.04 ? Math.atan2(ctl.sy, ctl.sx * face) : 0;
+  const arcA = clamp(rawA, -GUARD_ARC, GUARD_ARC);              // back of the stick: no follow
+  const back = eio(clamp((Math.abs(rawA) - GUARD_ARC) / 0.9, 0, 1));
+  const w = eio(clamp((m - 0.14) / 0.26, 0, 1)) * (1 - back);   // smooth centre: no snap between guard and stick
+  const rest = restAngle(1, f.ges, near);
+  const guardLocal = rest + wrap(arcA - rest) * w;
+  const guardHand = [4 + (Math.cos(arcA) * 5 - 4) * w, 6 + (Math.sin(arcA) * 5 - 2) * w];
+  const guardExt = 10 + (lerp(8, 18, clamp((m - 0.22) / 0.78, 0, 1)) - 10) * w;
   s._lowT = (s._lowT || 9) + DT; if (m < 0.35) s._lowT = 0;
   let trig = ctl.slash && SLASHES[ctl.slash] ? ctl.slash : null;
   if (!trig && match && match.fighters[0] === f && m > 0.05) {
@@ -207,7 +214,7 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
   s._pm = m;
   if (trig && (!s.slash || s.slash.phase === 'recover')) {
     const D = SLASHES[trig];
-    s.slash = { dir: trig, phase: 'wind', t: 0, face, a0: D.a0, a1: D.a1, h0: D.h0, h1: D.h1, wind: D.wind, strike: D.strike, fromA: toLocalA(s.ang, face), fromH: [s.ox * face, s.oy], fromE: s.ext };
+    s.slash = { dir: trig, phase: 'wind', t: 0, face, a0: D.a0, a1: D.a1, h0: D.h0, h1: D.h1, c: D.c, wind: D.wind, strike: D.strike, fromA: toLocalA(s.ang, face), fromH: [s.ox * face, s.oy], fromE: s.ext };
     s._lowT = 9;
   }
   if (s.slash) {
@@ -215,32 +222,47 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
     if (sl.face !== face) s.slash = null;
     else {
       sl.t += DT;
-      let local, hand, ext;
-      if (sl.t < sl.wind) { sl.phase = 'wind'; const u = eio(clamp(sl.t / sl.wind, 0, 1)); local = lerp(sl.fromA, sl.a0, u); hand = [lerp(sl.fromH[0], sl.h0[0], u), lerp(sl.fromH[1], sl.h0[1], u)]; ext = lerp(sl.fromE, 9, u); }
-      else if (sl.t < sl.wind + sl.strike) { sl.phase = 'strike'; const u = clamp((sl.t - sl.wind) / sl.strike, 0, 1), e = backOut(u); local = lerp(sl.a0, sl.a1, e); hand = [lerp(sl.h0[0], sl.h1[0], eio(u)), lerp(sl.h0[1], sl.h1[1], eio(u))]; ext = lerp(9, 17, eio(u)); }
-      else if (sl.t < sl.wind + sl.strike + SLASH_RECOVER) { sl.phase = 'recover'; const u = eio(clamp((sl.t - sl.wind - sl.strike) / SLASH_RECOVER, 0, 1)), tgt = sl.a1 + wrap(guardLocal - sl.a1); local = lerp(sl.a1, tgt, u); hand = [lerp(sl.h1[0], guardHand[0], u), lerp(sl.h1[1], guardHand[1], u)]; ext = lerp(17, guardExt, u); }
-      else { local = null; }
+      const T1 = sl.wind, T2 = T1 + sl.strike, T3 = T2 + SLASH_HOLD, T4 = T3 + SLASH_RECOVER;
+      let local = null, hand = null, ext = 0;
+      if (sl.t < T1) {                                          // wind: small counter-cock, hand draws back
+        sl.phase = 'wind'; const u = eio(clamp(sl.t / T1, 0, 1)), dir = Math.sign(wrap(sl.a0 - sl.fromA)) || 1;
+        local = lerp(sl.fromA, sl.a0, u) - Math.sin(u * Math.PI) * 0.12 * dir;
+        hand = bez2(sl.fromH, [(sl.fromH[0] + sl.h0[0]) / 2 - 2, (sl.fromH[1] + sl.h0[1]) / 2 - 2], sl.h0, u);
+        ext = lerp(sl.fromE, 8, u);
+      } else if (sl.t < T2) {                                   // strike: one fast arc, the blade overshoots the end
+        sl.phase = 'strike'; const u = clamp((sl.t - T1) / sl.strike, 0, 1), e = eio(u);
+        local = lerp(sl.a0, sl.a1, backOut(u));
+        hand = bez2(sl.h0, sl.c, sl.h1, e);
+        ext = lerp(9, 17, e);
+      } else if (sl.t < T3) {                                   // hold: the cut reads for a few frames
+        sl.phase = 'hold'; local = sl.a1; hand = sl.h1; ext = 17;
+      } else if (sl.t < T4) {                                   // recover: settle back to guard
+        sl.phase = 'recover'; const u = eio(clamp((sl.t - T3) / SLASH_RECOVER, 0, 1)), tgt = sl.a1 + wrap(guardLocal - sl.a1);
+        local = lerp(sl.a1, tgt, u) + Math.sin(u * Math.PI) * 0.09 * (Math.sign(wrap(tgt - sl.a1)) || 1);
+        hand = bez2(sl.h1, [(sl.h1[0] + guardHand[0]) / 2, (sl.h1[1] + guardHand[1]) / 2 + 2], guardHand, u);
+        ext = lerp(17, guardExt, u);
+      }
       if (local === null) { s.slash = null; s.des = s.ang; s.prevStick = null; }
       else {
         const na = toScreenA(local, face);
-        s.av = clamp(wrap(na - s.ang) / DT, -27, 27); s.ang = na;
+        s.av = clamp(wrap(na - s.ang) / DT, -30, 30); s.ang = na;
         s.ox = face * hand[0]; s.oy = hand[1];
-        s.ext += clamp(ext - s.ext, -260 * DT, 260 * DT);
+        s.ext += clamp(ext - s.ext, -300 * DT, 300 * DT);
         s.des = s.ang; s.prevStick = null; s.rest = 0;
         return;
       }
     }
   }
   s.des = s.ang + wrap(toScreenA(guardLocal, face) - s.ang);
-  const idle = m <= 0.3;
-  const amax = (idle ? 120 : 250) * strength * (brace ? 1.35 : 1), vmax = 27 * (0.55 + 0.45 * strength);
-  const acc = clamp((idle ? 160 : 240) * (s.des - s.ang) - (idle ? 22 : 30) * s.av, -amax, amax);
+  const idle = w < 0.5;
+  const amax = (idle ? 120 : 260) * strength * (brace ? 1.35 : 1), vmax = 27 * (0.55 + 0.45 * strength);
+  const acc = clamp((idle ? 160 : 260) * (s.des - s.ang) - (idle ? 22 : 34) * s.av, -amax, amax);
   s.av = clamp(s.av + acc * DT, -vmax, vmax); s.ang += s.av * DT;
   s.ext += clamp(guardExt - s.ext, -90 * DT * strength, 130 * DT * strength);
-  const oRate = idle ? 0.08 : 0.12;
+  const oRate = idle ? 0.09 : 0.14;
   s.ox += (face * guardHand[0] - s.ox) * oRate; s.oy += (guardHand[1] - s.oy) * oRate;
   s.rest = idle ? Math.min(1, (s.rest || 0) + DT * 2.5) : Math.max(0, (s.rest || 0) - DT * 6);
-  s.prevStick = m > 0.22 ? Math.atan2(ctl.sy, ctl.sx) : null;
+  s.prevStick = w > 0.4 ? Math.atan2(ctl.sy, ctl.sx) : null;
 }
 function parryTarget(f, foe) {
   const s = foe.sword, cx = f.x, cy = f.joints.neck.y + 3;
