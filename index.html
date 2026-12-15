@@ -1461,9 +1461,10 @@ function paintGround(g, e, r, base) {
 }
 
 // ── bodies
-function stump(c, p, r) {      // a clean wet cut, flush with the limb
+function stump(c, p, r) {      // a clean wet cut, flush with the limb: dark rim, wet flesh, bone, drip
   const { x, y } = p;
   cap(c, x, y, x, y, r * 0.95, '#5c040c'); cap(c, x, y, x, y, r * 0.65, '#a30f1a');
+  if (r > 1.9) rect(c, x - 0.5, y - 0.5, 1, 1, '#e8dfc4');
   rect(c, x - r * 0.35, y - r * 0.35, 0.5, 0.5, '#e0343f'); rect(c, x, y + r * 0.6, 0.5, r, '#7c0b14');
 }
 
@@ -1613,10 +1614,12 @@ class Gore {
     this.surface = 'dirt'; this.wet = false; this.flash = []; this.shake = 0; this.stop = 0; this.t = 0; this.dirty = false;
   }
   clear() { this.dc.clearRect(0, 0, W, H); for (const p of this.p) p.life = 0; this.flash.length = 0; this.imp = null; this.shake = this.stop = 0; this.dirty = false; }
-  emit(type, x, y, vx, vy, life, col, size = 1) {
+  emit(type, x, y, vx, vy, life, col, size = 1, tex = null) {
     const p = this.p[this.i = (this.i + 1) % MAX];
-    p.born = clock; p.ttl = life; p.type = type; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = life; p.col = col; p.size = size;
+    p.born = clock; p.ttl = life; p.type = type; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = life; p.col = col; p.size = size; p.tex = tex;
   }
+  // gore bits borrow the victim's own cloth/skin tones, so a chunk keeps the body's texture
+  texOf(who) { const l = who && who.look; if (!l) return null; const T = tones(PALETTE[l.colorA][1]), S = tones(SKIN[l.skin]), B = tones(PALETTE[l.colorB][1]); return [T[1], S[1], B[1], T[0], B[0]]; }
   spray(x, y, vx, vy, n, spread = 0.45, power = 0.35) {
     const a = Math.atan2(vy, vx), s = hyp(vx, vy);
     for (let i = 0; i < n; i++) {
@@ -1629,8 +1632,8 @@ class Gore {
       const k = Math.min(1, e.speed / 800);
       this.spray(e.x, e.y, e.vx, e.vy, 8 + 70 * k | 0, 0.35 + 0.2 * e.severity);
       this.spray(e.x, e.y, -e.vx, -e.vy, 4 + 10 * k | 0, 0.9, 0.12);
-      if (e.fatal && (e.region === 'head' || e.region === 'torso')) for (let i = 0; i < 9; i++) this.emit('chunk', e.x, e.y, e.vx * 0.12 + (R() - 0.5) * 110, -40 - R() * 110, 5, i % 3 ? '#7c0f18' : '#b4495a', i < 3 ? 2 : 1);
-      else if (e.severity >= 2) for (let i = 0; i < 4; i++) this.emit('chunk', e.x, e.y, e.vx * 0.1 + (R() - 0.5) * 80, -30 - R() * 80, 4, '#6e0b12', 1);
+      if (e.fatal && (e.region === 'head' || e.region === 'torso')) { const tx = this.texOf(e.who); for (let i = 0; i < 9; i++) this.emit('chunk', e.x, e.y, e.vx * 0.12 + (R() - 0.5) * 110, -40 - R() * 110, 5, i % 3 ? '#7c0f18' : '#b4495a', i < 3 ? 2 : 1, tx && tx[i % tx.length] ? [tx[i % tx.length], tx[(i + 1) % tx.length], '#8e0a14'] : null); }
+      else if (e.severity >= 2) { const tx = this.texOf(e.who); for (let i = 0; i < 4; i++) this.emit('chunk', e.x, e.y, e.vx * 0.1 + (R() - 0.5) * 80, -30 - R() * 80, 4, '#6e0b12', 1, tx && tx[i % tx.length] ? [tx[i % tx.length], tx[(i + 1) % tx.length], '#8e0a14'] : null); }
       for (let i = 0; i < 10; i++) this.emit('cloth', e.x, e.y, e.vx * 0.08 + (R() - 0.5) * 90, (R() - 0.6) * 90, 1.4, e.who.cloth || '#444', 1);
       this.flash.push({ x: e.x, y: e.y, a: Math.atan2(e.vy, e.vx), life: 0.14, len: 20 + 50 * k, hit: true });
       this.shake = Math.min(7, this.shake + 2 + k * 4); this.stop = e.fatal ? 0.28 : 0.04 + k * 0.05;
@@ -1645,7 +1648,7 @@ class Gore {
       const col = this.surface === 'snow' ? '#e8eef7' : this.surface === 'water' || this.wet ? '#9db8cc' : '#8d7a62';
       for (let i = 0; i < n; i++) this.emit('dust', e.x + (R() - 0.5) * 14, GROUND - 2, (R() - 0.5) * 40 - (e.dir || 0) * 40, -R() * 30, 0.3 + R() * 0.4, col);
       if (e.type === 'knockdown') { this.shake += 2; if (e.who?.wounds?.length) this.spray(e.x, e.y - 8, -e.who.vx * 0.4, -70, e.who.wounds.length * 5, 1.1, 0.3); }
-    } else if (e.type === 'sever') { this.spray(e.x, e.y, e.vx, e.vy - 100, 40, 0.8, 0.25); for (let i = 0; i < 7; i++) this.emit('chunk', e.x, e.y, e.vx * 0.15 + (R() - 0.5) * 120, -30 - R() * 120, 4, i % 3 ? '#7c0f18' : '#a33b4a', i < 2 ? 2 : 1); }
+    } else if (e.type === 'sever') { this.spray(e.x, e.y, e.vx, e.vy - 100, 40, 0.8, 0.25); const tx = this.texOf(e.who); for (let i = 0; i < 7; i++) this.emit('chunk', e.x, e.y, e.vx * 0.15 + (R() - 0.5) * 120, -30 - R() * 120, 4, i % 3 ? '#7c0f18' : '#a33b4a', i < 2 ? 2 : 1, tx && tx[i % tx.length] ? [tx[i % tx.length], tx[(i + 1) % tx.length], '#8e0a14'] : null); }
   }
   stainAt(x, vx, size) {
     this.dirty = true;
@@ -1665,7 +1668,7 @@ class Gore {
       p.x += p.vx * DT; p.y += p.vy * DT;
       if (p.y >= GROUND && p.vy > 0) {
         if (p.type === 'blood') { this.stainAt(p.x, p.vx, p.size); p.life = 0; }
-        else if (p.type === 'chunk') { p.y = GROUND; p.vy *= -0.3; p.vx *= 0.6; if (Math.abs(p.vy) < 20) { rect(this.dc, p.x, GROUND - 1, p.size + 1, p.size, p.col); this.dirty = true; p.life = 0; } }
+        else if (p.type === 'chunk') { p.y = GROUND; p.vy *= -0.3; p.vx *= 0.6; if (Math.abs(p.vy) < 20) { if (p.tex) { rect(this.dc, p.x, GROUND - 1, p.size + 1, p.size, mx(p.tex[0], '#000000', 0.35)); rect(this.dc, p.x, GROUND - 1, Math.max(1, p.size), Math.max(1, p.size - 1), p.tex[0]); rect(this.dc, p.x, GROUND - 1, 1, 1, p.tex[2]); if (p.size > 1) rect(this.dc, p.x + p.size - 1, GROUND - 1, 1, 1, p.tex[1]); } else rect(this.dc, p.x, GROUND - 1, p.size + 1, p.size, p.col); this.dirty = true; p.life = 0; } }
         else { p.y = GROUND; p.vy = 0; p.vx *= 0.8; }
       }
     }
@@ -1693,7 +1696,7 @@ class Gore {
       if (f.holder && f.blade > 0.12 && av > 10 && R() < av / 60) {
         const sw = f.sword, sgn = Math.sign(sw.av) || 1, tang = sw.ang + Math.PI / 2 * sgn;
         this.emit('blood', sw.tx, sw.ty, Math.cos(tang) * av * 1.6 + (R() - 0.5) * 40, Math.sin(tang) * av * 1.6 - R() * 50, 1.8, R() < 0.3 ? '#c3121d' : '#8e0a14', R() < 0.18 ? 2 : 1);
-        if (R() < 0.3) this.emit('chunk', sw.tx, sw.ty, Math.cos(tang) * av + (R() - 0.5) * 60, -30 - R() * 60, 3, '#7c0f18', 1);
+        if (R() < 0.3) { const tx = this.texOf(f); this.emit('chunk', sw.tx, sw.ty, Math.cos(tang) * av + (R() - 0.5) * 60, -30 - R() * 60, 3, '#7c0f18', 1, tx && tx[0] ? [tx[0], tx[1], '#8e0a14'] : null); }
       }
       if ((f.alive || f.modeT <= 1.2) && (f.mode === 'down' || f.mode === 'dead' || f.mode === 'rise') && f.wounds.length) {
         const hv = hyp(f.joints.hip.x - f.joints.hip.px, f.joints.hip.y - f.joints.hip.py) / DT;
@@ -1712,7 +1715,7 @@ class Gore {
       if (p.life <= 0) continue;
       if (pv && (p.x < pv.sx - 8 || p.x > pv.sx + pv.sw + 8 || p.y < pv.sy - 8 || p.y > pv.sy + pv.sh + 8)) continue;
       if (p.type === 'spark' || p.type === 'blood') { c.fillStyle = p.col; const n = p.type === 'spark' ? 3 : 6; for (let i = 0; i < n; i++) c.fillRect(p.x - p.vx * i * 0.004 | 0, p.y - p.vy * i * 0.004 | 0, p.type === 'blood' ? 1 : p.size, p.type === 'blood' ? 1 : p.size); }
-      else if (p.type === 'chunk') { c.hd = RS; const k = p.size; blob(c, p.x + k / 2, p.y + k / 2, k * 0.7, k * 0.55, mix(p.col, '#000000', 0.45)); rect(c, p.x, p.y, k, k * 0.8, p.col); rect(c, p.x, p.y, k * 0.6, 0.5, mix(p.col, '#ff9aa0', 0.45)); rect(c, p.x + k * 0.5, p.y + k * 0.4, Math.max(0.5, k * 0.3), 0.5, k > 1 ? '#e8dfc4' : p.col); c.hd = 0; }
+      else if (p.type === 'chunk') { c.hd = RS; const k = p.size; if (p.tex) { blob(c, p.x + k / 2, p.y + k / 2, k * 0.7, k * 0.55, mx(p.tex[0], '#000000', 0.45)); rect(c, p.x, p.y, k, k * 0.8, p.tex[0]); rect(c, p.x, p.y, k * 0.6, 0.5, mx(p.tex[0], '#ffe6c4', 0.22)); rect(c, p.x + k * 0.35, p.y + k * 0.35, Math.max(0.5, k * 0.4), Math.max(0.5, k * 0.35), p.tex[2]); if (k > 1) rect(c, p.x + k * 0.15, p.y + k * 0.1, 0.5, 0.5, '#e8dfc4'); } else { blob(c, p.x + k / 2, p.y + k / 2, k * 0.7, k * 0.55, mix(p.col, '#000000', 0.45)); rect(c, p.x, p.y, k, k * 0.8, p.col); rect(c, p.x, p.y, k * 0.6, 0.5, mix(p.col, '#ff9aa0', 0.45)); rect(c, p.x + k * 0.5, p.y + k * 0.4, Math.max(0.5, k * 0.3), 0.5, k > 1 ? '#e8dfc4' : p.col); } }
       else rect(c, p.x, p.y, p.size, p.size, p.col);
     }
     for (const f of this.flash) {
@@ -2345,6 +2348,8 @@ function skinPiece(d, snap) {
     const at = (i, j) => segT(snap.x + (i + 0.5) / RS, snap.y + (j + 0.5) / RS, b);
     const part = cutOut(snap.data.data, snap.w, snap.h, (i, j, k) => snap.own[k] === bi && at(i, j) >= L && at(i, j) <= H,
       (i, j) => { const t = at(i, j); return Math.min(t - L, H - t) * len; });
+    if (!part) part = cutOut(snap.data.data, snap.w, snap.h, (i, j) => { const wc = snap.x + (i + 0.5) / RS, vy = snap.y + (j + 0.5) / RS, tt = at(i, j); return tt >= L && tt <= H && segD(wc, vy, b) < (b.r || 3) + 5; },
+      (i, j) => { const tt = at(i, j); return Math.min(tt - L, H - tt) * len; });
     if (part) d.skin.push({ cv: part.cv, p, q, ax: p.x, ay: p.y, a0: Math.atan2(q.y - p.y, q.x - p.x), ox: snap.x + part.x0 / RS, oy: snap.y + part.y0 / RS });
   }
 }
@@ -2601,10 +2606,10 @@ function debrisCloth(c, d, look) {
   if (look.accessory === 1) { cap(c, ...at(1, -3), ...at(1, 3), 2, C[1]); cap(c, ...at(1, -3), ...at(0.4, -9), 1.2, C[1]); }
 }
 function drawDebris(c, d, look) {
-  if (d.skin && d.skin.length) { drawSkin(c, d); return; }
+  if (d.skin && d.skin.length) { drawSkin(c, d); const p0 = d.pts; if (p0 && p0[0]) { const rest = Math.max(...p0.map(z => z.y)) > GROUND - 5, pool = Math.min(1, (d.age || 0) / 3); if (rest) { const pc = p0.reduce((a, z) => a + z.x, 0) / p0.length; blob(c, pc, GROUND + 1, 3 + pool * 7, 1.2 + pool * 1.2, 'rgba(95,6,12,0.75)'); blob(c, pc, GROUND + 1, 2 + pool * 4, 0.8 + pool * 0.6, 'rgba(150,12,22,0.8)'); } stump(c, p0[0], d.kind === 'hea' ? 1.8 : 2.1); } return; }
   const p = d.pts;
   if (d.kind === 'sword') { const s = { ang: Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x) }; Object.assign(s, { hx: p[0].x, hy: p[0].y, bx: p[0].x + Math.cos(s.ang) * 3, by: p[0].y + Math.sin(s.ang) * 3, tx: p[1].x, ty: p[1].y }); return drawSword(c, s, look, 0.4); }
-  const col = d.kind === 'leg' ? PALETTE[look.colorB][1] : PALETTE[look.colorA][1];
+  const col = tones(d.kind === 'leg' ? PALETTE[look.colorB][1] : PALETTE[look.colorA][1])[1];
   if (d.kind === 'hea' || d.head) {
     const o = d.owner, hd2 = p[p.length - 1], nk = p[p.length - 2] || p[0];
     if (d.kind !== 'hea') for (let i = 1; i < p.length - 1; i++) limb3(c, p[i - 1], p[i], 5, 3.6, col, 0);
@@ -2614,7 +2619,7 @@ function drawDebris(c, d, look) {
       paintHead(c, f2, look);
       stump(c, nk, 1.8);
     }
-  } else for (let i = 1; i < p.length; i++) limb3(c, p[i - 1], p[i], d.kind === 'leg' ? 4.4 : 3.2, d.kind === 'leg' ? 3 : 2, i === p.length - 1 && d.kind !== 'leg' ? SKIN[look.skin] : col, 0);
+  } else for (let i = 1; i < p.length; i++) { const last = i === p.length - 1; limb3(c, p[i - 1], p[i], d.kind === 'leg' ? 4.4 : 3.2, d.kind === 'leg' ? 3 : 2, last && d.kind !== 'leg' ? tones(SKIN[look.skin])[1] : last && d.kind === 'leg' ? tones(PALETTE[look.inner][1])[1] : col, 0); if (last && d.kind === 'leg') { const F = p[i]; poly(c, [[Math.round(F.x) - 2, Math.round(F.y) - 3], [Math.round(F.x) + 1, Math.round(F.y) - 3], [Math.round(F.x) + 5, Math.round(F.y)], [Math.round(F.x) - 2, Math.round(F.y)]], '#57524a'); } }
   debrisCloth(c, d, look);
   { const q = p[0], rest = Math.max(...p.map(z => z.y)) > GROUND - 5, pool = Math.min(1, (d.age || 0) / 3);
     if (rest) { const pc = p.reduce((a, z) => a + z.x, 0) / p.length; blob(c, pc, GROUND + 1, 3 + pool * 7, 1.2 + pool * 1.2, 'rgba(95,6,12,0.75)'); blob(c, pc, GROUND + 1, 2 + pool * 4, 0.8 + pool * 0.6, 'rgba(150,12,22,0.8)'); }
