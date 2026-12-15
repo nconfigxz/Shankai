@@ -2455,16 +2455,17 @@ function paint(c, f, look, wind) {
     if (!far) { cap(c, a.x - nx * r0 * 0.55, a.y - ny * r0 * 0.55, b.x - nx * r1 * 0.55, b.y - ny * r1 * 0.55, r0 * 0.35, T[0], r1 * 0.35); cap(c, a.x + nx * (r0 - 0.7), a.y + ny * (r0 - 0.7), b.x + nx * (r1 - 0.7), b.y + ny * (r1 - 0.7), 0.5, T[2]); }
   };
   const leg = (s, far) => {
-    const K = J['k' + s], F = J['f' + s], reg = s === 'F' ? 'legR' : 'legL', hak = look.lower === 0 || look.lower === 1;
+    const K = J['k' + s], F = J['f' + s], reg = s === 'F' ? 'legR' : 'legL', hak = true, sc = [1.15, 0.95, 0.85, 1.0][look.lower] || 1;   // every legwear is a full, flowing hakama or robe skirt: no leggings
     if (L.has('k' + s)) { const e = cutEnd(reg); if (e) { seg(h, e, 4.5 + w, 4 + w, P2, far); stump(c, e, 2.6); } return; }
-    seg(h, K, 4.2 + w, hak ? 4.6 + w : 3 + w, P2, far);
+    seg(h, K, 4.6 + w, (5.4 + w) * sc, P2, far);
     if (L.has('f' + s)) { const e = cutEnd(reg); if (e) { seg(K, e, 3.4 + w, 2.6, P2, far); stump(c, e, 2.2); } return; }
     if (hak) {   // hakama flares down to a wide pleated hem
-      const hem = lP(K, F, look.lower === 0 ? 0.78 : 0.5);
-      seg(K, hem, 4.4 + w, 5.6 + w, P2, far);
+      const hem = lP(K, F, 0.93);
+      seg(K, hem, (5.2 + w) * sc, (7.4 + w) * sc, P2, far);
+      if (!far) { const m1 = lP(K, hem, 0.5); cap(c, m1.x - face * 2, m1.y - 1, hem.x - face * 3, hem.y, 0.35, P2[0]); cap(c, m1.x + face * 2, m1.y - 1, hem.x + face * 3.4, hem.y, 0.35, P2[2]); }
       if (!far) cap(c, h.x + (K.x - h.x) * 0.5, h.y + (K.y - h.y) * 0.5, hem.x + face, hem.y + 2, 0.4, P2[0]);
-      seg(hem, F, 2.4, 1.8, I, far);
-    } else { seg(K, F, 3 + w, 2, P2, far); seg(lP(K, F, 0.45), lP(K, F, 0.9), 2.8 + w, 2.2, I, far); }
+      seg(hem, F, 2.0, 1.8, I, far);
+    }
     const fx = Math.round(F.x), fy = Math.round(F.y);   // tabi + waraji
     poly(c, [[fx - face * 2, fy - 3], [fx + face, fy - 3], [fx + face * 5, fy], [fx - face * 2, fy]], far ? '#3a362f' : '#57524a');
     cap(c, fx - face * 2, fy, fx + face * 5, fy, 0.5, '#6a4e2c'); cap(c, fx + face, fy - 2, fx + face * 3, fy - 1, 0.5, '#6a4e2c');
@@ -2535,8 +2536,8 @@ function paint(c, f, look, wind) {
   if (gSode && !lost) { const Ar = tones('#34363d'), n2 = gSode === 2 ? 3 : 2; for (let i = 0; i < n2; i++) { const u = 0.08 + i * 0.13, r = 7.5 + gSode + i * 1.2; shape([[u, -r], [u, -1], [u + 0.12, -1], [u + 0.12, -r - 0.6]], Ar[1]); const p = TP(u, -r), q = TP(u, -1); cap(c, p[0], p[1], q[0], q[1], 0.35, Ar[2]); const a = TP(u + 0.11, -r), b2 = TP(u + 0.11, -1); cap(c, a[0], a[1], b2[0], b2[1], 0.25, '#6e1219'); } }
   if (gFur && !lost) for (let i = 0; i < 16; i++) { const u = 0.03 + (i % 4) * 0.035, k = -10 + i * 0.9, p = TP(u, k), col = ['#2a211a', '#41352a', '#56483a'][i % 3]; cap(c, p[0], p[1], p[0] - face * 1.5, p[1] + 3 + (i * 7) % 4, 1.6, col, 0.3); }
   leg('F', false);
-  if ((look.lower === 0 || look.lower === 1) && f.legs() > 0) { shape([[0.95, -wa - 0.9], [0.95, wa + 0.9], [1.28, wa + 1.6], [1.2, 0], [1.3, -wa - 1.6]], P2[1]);
-    for (const k of [-0.6, -0.15, 0.3, 0.75]) { const p = TP(0.99, wa * k), q = TP(1.25, (wa + 1) * k); cap(c, p[0], p[1], q[0], q[1], 0.25, P2[0]); cap(c, p[0] + 0.5, p[1], q[0] + 0.5, q[1], 0.25, P2[2]); } }
+  if (f.legs() > 0) { shape([[0.95, -wa - 1.2], [0.95, wa + 1.2], [1.5, wa + 3.4], [1.45, 0], [1.55, -wa - 3.4]], P2[1]);
+    for (const k of [-0.6, -0.15, 0.3, 0.75]) { const p = TP(0.99, wa * k), q = TP(1.5, (wa + 2.6) * k); cap(c, p[0], p[1], q[0], q[1], 0.25, P2[0]); cap(c, p[0] + 0.5, p[1], q[0] + 0.5, q[1], 0.25, P2[2]); } }
 
   if (L.has('head')) { const e = cutEnd('head'); if (e) stump(c, e, 2.2); }
   else { seg(n, lP(n, J.head, 0.6), 2.2, 2, S, false); headArt(c, f, look, wind); }
