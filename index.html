@@ -181,16 +181,16 @@ function driveSword(s, ctl, ges, face, strength, brace, near = 0) {
 // Local angles (0 = toward the foe, -PI/2 = up). h = hand offset from the neck, body = [lean, hip drop, lunge].
 // Stick up = rising cut, down = overhead chop, toward the foe = centre cut. A stick held behind never cuts.
 const SLASHES = {
-  up:    { a0: 2.75,  a1: -0.95, h0: [-5, 12],  c: [8, 14],  h1: [11, -7], e0: 8,  e1: 17, b0: [0.45, 5, -2], b1: [-0.05, 0, 6] },
-  down:  { a0: -3.1,  a1: 0.7,   h0: [0, -15],  c: [15, -9], h1: [10, 9],  e0: 11, e1: 16, b0: [-0.1, -1, -2], b1: [0.65, 6, 7] },
+  up:    { a0: 2.9,  a1: -1.35, h0: [-5, 12],  c: [8, 14],  h1: [11, -7], e0: 8,  e1: 17, b0: [0.45, 5, -2], b1: [-0.05, 0, 6] },
+  down:  { a0: -3.3,  a1: 1.0,   h0: [0, -15],  c: [15, -9], h1: [10, 9],  e0: 11, e1: 16, b0: [-0.1, -1, -2], b1: [0.65, 6, 7] },
   right: { a0: 3.1,   a1: 0.04,  h0: [-7, 9],   c: [5, 12],  h1: [13, 3],  e0: 7,  e1: 17, b0: [0.3, 4, -3],  b1: [0.4, 3, 8], flat: 0.22 },
 };
-const SLASH_WIND = 0.26, SLASH_STRIKE = 0.075, SLASH_HOLD = 0.26, SLASH_RECOVER = 0.3;
+const SLASH_WIND = 0.42, SLASH_STRIKE = 0.17, SLASH_HOLD = 0.34, SLASH_RECOVER = 0.42;
 // pose along the strike, u = 0..1. `flat` squashes the arc into an ellipse so the centre cut stays level.
 const slashAt = (D, u) => { let a = lerp(D.a0, D.a1, u); if (D.flat) a = Math.atan2(Math.sin(a) * D.flat, Math.cos(a)); return { a, h: bez2(D.h0, D.c, D.h1, u) }; };
 function drawSmear(c, f) {
   const sl = f.sword.slash; if (!sl || !f.holder || (sl.phase !== 'strike' && sl.phase !== 'hold')) return;
-  const D = SLASHES[sl.dir], since = sl.t - SLASH_WIND, head = clamp(since / SLASH_STRIKE, 0, 1), fade = clamp(1 - (since - SLASH_STRIKE) / 0.13, 0, 1);
+  const D = SLASHES[sl.dir], since = sl.t - SLASH_WIND, head = clamp(since / SLASH_STRIKE, 0, 1), fade = clamp(1 - (since - SLASH_STRIKE) / 0.2, 0, 1);
   if (!fade || head <= 0) return;
   const tail = since > SLASH_STRIKE ? 1 - fade * 0.85 : 0, n = f.joints.neck, outer = [], inner = [], N = 16;
   for (let i = 0; i <= N; i++) {
@@ -219,14 +219,13 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
   const guardExt = 10 + (lerp(8, 18, clamp((m - 0.22) / 0.78, 0, 1)) - 10) * w;
   s._lowT = (s._lowT || 9) + DT; if (m < 0.35) s._lowT = 0;
   let trig = ctl.slash && SLASHES[ctl.slash] ? ctl.slash : null;
-  const rear = Math.abs(rawA) > 2.0;                          // a stick held behind never starts a cut
-  if (!trig && match && match.fighters[0] === f && m > 0.05 && !rear) {
-    const sang = Math.atan2(ctl.sy, ctl.sx), vrad = (m - (s._pm || 0)) / DT;
-    if (m >= 0.68 && (s._pm || 0) < 0.68 && s._lowT <= 0.16 && vrad > 2.4) trig = slashSector(ctl.sx, ctl.sy, face);
-    else if (m > 0.6 && s._sec && s._sec !== slashSector(ctl.sx, ctl.sy, face) && Math.abs(wrap(sang - s._sang)) > Math.max(0.18, 9 * DT)) trig = slashSector(ctl.sx, ctl.sy, face);
-    if (m > 0.5) { s._sang = sang; s._sec = slashSector(ctl.sx, ctl.sy, face); }
+  // player: a cut is a SWIPE. Track where the thumb was 0.2s ago; a long enough move picks the cut by its direction (up, down, toward the foe).
+  const H = s._h || (s._h = []); H.push([ctl.sx * face, ctl.sy]); if (H.length > 13) H.shift();
+  s._cool = Math.max(0, (s._cool || 0) - DT);
+  if (!trig && match && match.fighters[0] === f && H.length > 4 && s._cool <= 0 && !s.slash) {
+    const o = H[0], dx = H[H.length - 1][0] - o[0], dy = H[H.length - 1][1] - o[1], L = hyp(dx, dy);
+    if (L > 0.5) { trig = Math.abs(dy) > Math.abs(dx) * 0.9 ? (dy < 0 ? 'up' : 'down') : dx > 0 ? 'right' : null; if (trig) { H.length = 0; s._cool = 0.25; } }
   }
-  s._pm = m;
   if (trig === 'left') trig = null;
   if (trig && (!s.slash || s.slash.phase === 'recover')) {
     s.slash = { dir: trig, phase: 'wind', t: 0, face, fromA: toLocalA(s.ang, face), fromH: [s.ox * face, s.oy], fromE: s.ext };
@@ -245,7 +244,7 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
         sl.phase = 'wind'; const u = eio(clamp(sl.t / (T1 * 0.72), 0, 1)), p = slashAt(D, 0);
         local = sl.fromA + wrap(p.a - sl.fromA) * u; hand = mix3(sl.fromH, p.h, u); ext = lerp(sl.fromE, D.e0, u); body = mix3(body, D.b0, u);
       } else if (sl.t < T2) {                                 // strike: the whole arc in a few frames
-        sl.phase = 'strike'; const u = clamp((sl.t - T1) / SLASH_STRIKE, 0, 1), e = 1 - (1 - u) * (1 - u), p = slashAt(D, e);
+        sl.phase = 'strike'; const u = clamp((sl.t - T1) / SLASH_STRIKE, 0, 1), e = u * u * (3 - 2 * u) * 0.35 + (1 - (1 - u) * (1 - u) * (1 - u)) * 0.65, p = slashAt(D, e);
         local = p.a; hand = p.h; ext = lerp(D.e0, D.e1, e); body = mix3(D.b0, D.b1, e);
       } else if (sl.t < T3) {                                 // hold: freeze the finish, drifting slightly past it
         sl.phase = 'hold'; const u = clamp((sl.t - T2) / SLASH_HOLD, 0, 1), over = Math.sign(D.a1 - D.a0) * 0.07 * Math.sin(u * Math.PI / 2);
