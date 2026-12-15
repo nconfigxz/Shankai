@@ -2940,7 +2940,7 @@ function startDuel() {
   endT = 0; acc = 0; Sk.reset(); store(data); go('duel'); duel.intro = 0; input.active = false;
 }
 // ── opening cutscene: both samurai draw before anyone may move (duels only, not tutorial or training)
-const INTRO = 5.0, DRAW_AT = 3.3;      // DRAW_AT: the downward swing
+const INTRO = 5.0, DRAW_AT = 3.0;      // DRAW_AT: the downward swing
 // standing, no walk-in: bring the sheathed sword forward, pull it straight up out of the saya, raise, one slow swing, guard.
 // The whole draw happens in front of the chest, so the blade never crosses the body.
 function introPose(f, t) {
@@ -2969,24 +2969,15 @@ function introPose(f, t) {
   const m = J['h' + O], sa = out > 0 && raise === 0 ? s.ang : face(sayaA);
   s.saya = { x: m.x, y: m.y, a: sa };
 }
-function drawIntroFx(c) {      // the crescent left behind by each draw
-  if (!duel || duel.intro == null || TUT || TRAIN) return;
-  match.fighters.forEach((f, i) => {
-    const age = duel.intro - i * 0.12 - DRAW_AT - 0.1; if (age < 0 || age > 0.7) return;
-    const d = f.face, n = f.joints.neck, fade = 1 - age / 0.7, sweep = eio(clamp(age / 0.35, 0, 1));
-    c.save(); c.lineCap = 'round';
-    for (const [r, w, col, al] of [[30, 5, '#9fdcff', 0.35], [31, 2.4, '#ffffff', 0.9], [25, 1, '#ffffff', 0.5]]) {
-      c.globalAlpha = al * fade; c.strokeStyle = col; c.lineWidth = w * fade; c.beginPath();
-      for (let j = 0; j <= 14; j++) { const a = lerp(-1.9, 0.75, j / 14 * sweep), x = n.x + d * Math.cos(a) * r, y = n.y + 4 + Math.sin(a) * r * 0.62; j ? c.lineTo(x, y) : c.moveTo(x, y); }
-      c.stroke(); }
-    c.restore();
-  });
-}
 function introTick() {
   const t0 = duel.intro, t = duel.intro += DT, idle = { mx: 0, my: 0, sx: 0, sy: 0, parry: false };
   input.active = false; input.sample();
   step(match, [idle, idle]);
-  match.fighters.forEach((f, i) => { introPose(f, t - i * 0.12); recordTrail(f);
+  match.fighters.forEach((f, i) => { const ti = t - i * 0.12;
+    if (ti < DRAW_AT) introPose(f, ti); else {                // the finishing cut is the game's own overhead slash (same arc, same smear), no special effect
+      const s = f.sword; f.hitCd = 9;
+      if (!f._cut) { f._cut = true; const h = f.joints['h' + f.holder], n = f.joints.neck; s.pose = s.sheath = false; s.ox = (h.x - n.x) * f.face; s.oy = h.y - n.y; s.slash = { dir: 'down', phase: 'wind', t: 0, face: f.face, fromA: toLocalA(s.ang, f.face), fromH: [s.ox * f.face, s.oy], fromE: s.ext }; } }
+    recordTrail(f);
     const hit = at => t0 < at + i * 0.12 && t >= at + i * 0.12, spark = (x, y, n, vx, vy, life, col) => { for (let j = 0; j < n; j++) gore.emit('spark', x, y, vx(), vy(), life, col); };
     if (hit(2.1)) spark(f.sword.tx, f.sword.ty, 5, () => (Math.random() - 0.5) * 40, () => (Math.random() - 0.5) * 40, 0.25, '#ffffff');
     if (hit(1.0)) audio.play('slotTick', f.x, 0.5);
@@ -2997,7 +2988,7 @@ function introTick() {
   if (t >= INTRO) introEnd();
 }
 function introEnd() {
-  duel.intro = null; match.fighters.forEach(f => { f.sword.pose = f.sword.sheath = false; });
+  duel.intro = null; match.fighters.forEach(f => { f.sword.pose = f.sword.sheath = false; f._cut = false; f.hitCd = 0; });
   input.active = screen === 'duel'; duel.ai.wait = 0.9;      // a beat before the enemy commits
 }
 function drawIntro() {
@@ -3122,7 +3113,7 @@ function drawWorld() {
     shadows.draw(wx, TUT && TUT.solo ? [match.fighters[0]] : match.fighters, env.env.time === 'dusk' ? 0.7 : env.env.time === 'dawn' ? -0.7 : 0.25);
     wx.hd = RS; for (const d of match.debris) drawDebris(wx, d, d.owner.look); wx.hd = 0;
     const order = match.fighters[0].alive ? [1, 0] : [0, 1];
-    Sk.drawSteps(wx); drawIntroFx(wx);
+    Sk.drawSteps(wx);
     for (const i of order) if (!(i && TUT && TUT.solo)) drawFighter(wx, match.fighters[i], match.fighters[i].look, env.wind);
     gore.draw(wx); Sk.drawWorld(wx);
     for (const tg of dmgTags) { if (tg.life > 0.25 || Math.floor(clock * 9) % 2 === 0) text(wx, tg.lab, tg.x, tg.y - 6, 1, tg.col); }
