@@ -220,14 +220,18 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
   s._lowT = (s._lowT || 9) + DT; if (m < 0.35) s._lowT = 0;
   let trig = ctl.slash && SLASHES[ctl.slash] ? ctl.slash : null;
   // player: a cut is a SWIPE. Track where the thumb was 0.2s ago; a long enough move picks the cut by its direction (up, down, toward the foe).
-  const H = s._h || (s._h = []); H.push([ctl.sx * face, ctl.sy]); if (H.length > 9) H.shift();
+  // A cut is a SWIPE, judged when the thumb settles: the biggest travel inside the last 0.4s decides it, so centre -> top -> bottom reads as one overhead cut, not a rising one first.
+  const H = s._h || (s._h = []); H.push([ctl.sx * face, ctl.sy]); if (H.length > 24) H.shift();
   s._cool = Math.max(0, (s._cool || 0) - DT);
-  if (!trig && match && match.fighters[0] === f && H.length > 4 && s._cool <= 0 && !s.slash) {
-    const o = H[0], e = H[H.length - 1], dx = e[0] - o[0], dy = e[1] - o[1], L = hyp(dx, dy), front = Math.min(o[0], e[0]) > -0.25;   // never from or into the back half
-    if (L > 0.75 && front) {
-      if (Math.abs(dy) > Math.abs(dx) * 1.2) trig = dy < 0 && o[1] > -0.1 ? 'up' : dy > 0 && o[1] < 0.1 ? 'down' : null;   // from below up / from above down
-      else if (dx > 0 && Math.abs(dy) < L * 0.5) trig = 'right';
-      if (trig) { H.length = 0; s._cool = 0.5; }
+  const aimingSkill = ctl.far || (typeof Sk !== 'undefined' && Sk.s && Sk.s[0] && (Sk.s[0].sel || Sk.s[0].dwell > 0 || Sk.s[0].chg > 0));
+  if (aimingSkill) H.length = 0;
+  if (!trig && match && match.fighters[0] === f && H.length > 6 && s._cool <= 0 && !s.slash) {
+    const n = H.length, e = H[n - 1], v = hyp(e[0] - H[n - 4][0], e[1] - H[n - 4][1]) / (3 * DT);       // thumb speed now
+    let dn = 0, up = 0, fw = 0, rim = false;
+    for (let i = 0; i < n - 1; i++) { if (H[i][0] < -0.25) continue; for (let j = i + 1; j < n; j++) { if (H[j][0] < -0.25) continue; const dy = H[j][1] - H[i][1], dx = H[j][0] - H[i][0];
+      if (Math.abs(dy) > Math.abs(dx) * 1.2) { dn = Math.max(dn, dy); up = Math.max(up, -dy); } else if (dx > 0 && Math.abs(dy) < dx * 0.5) fw = Math.max(fw, dx); } }
+    const span = Math.max(dn, up, fw); if (span > 0.7 && (v < 2.5 || (span > 1.3 && hyp(e[0], e[1]) > 0.95))) {        // settled (or hit the rim): decide
+      trig = fw > Math.max(dn, up) ? 'right' : dn >= up ? 'down' : 'up'; H.length = 0; s._cool = 0.5;
     }
   }
   if (trig === 'left') trig = null;
@@ -3874,11 +3878,11 @@ const T_STEPS = [
   { t: 'DASH', m: 'Flick the LEFT stick quickly to one side. Your samurai dashes.', show: 'L', demo: 'dash', need: 1, tip: 'Start with your thumb in the centre, then snap it to the edge.' },
   { t: 'CROUCH', m: 'Pull the LEFT stick down and hold it to crouch.', show: 'L', demo: 'crouch', need: 1 },
   { t: 'THE SWORD', m: 'Use the RIGHT stick to move your sword. Draw one full circle with it.', show: 'R', demo: 'circle', need: 1, tip: 'Keep your thumb near the edge and go all the way round.' },
-  { t: 'CUTTING', m: 'A slow drag only guides the blade. A quick swipe cuts, and a faster swipe cuts harder. Swipe fast 3 times in any direction you like.', show: 'R', demo: 'swipe', need: 3, count: 'CUTS' },
+  { t: 'CUTTING', m: 'A slow drag only guides the blade. A quick swipe plays a full cut: swipe UP from the bottom for a rising cut, DOWN from the top for an overhead chop, or toward the enemy for a centre cut. Never from behind. Do 3 cuts.', show: 'R', demo: 'swipe', need: 3, count: 'CUTS' },
   { t: 'BOTH TOGETHER', m: 'Now walk with the LEFT stick and keep swinging with the RIGHT stick at the same time.', show: 'LR', demo: 'both', need: 1 },
-  { t: 'YOUR FIRST TARGET', m: 'This target has no sword and cannot hurt you. Walk up to it and cut it once.', show: 'LR', demo: 'swipe', foe: 1, need: 1, tip: 'Get close, then swipe the RIGHT stick fast through the body.' },
+  { t: 'YOUR FIRST TARGET', m: 'This target has no sword and cannot hurt you. Walk up to it and cut it once.', show: 'LR', demo: 'swipe', foe: 1, need: 1, tip: 'Get close, then swipe the RIGHT stick quickly up, down or forward.' },
   { t: 'LUNGE', m: 'Flick BOTH sticks toward the target at the same moment. You dash in and cut. Hit the target with it.', show: 'LR', demo: 'lunge', foe: 1, need: 1, tip: 'Stand a short step away. Flick LEFT and RIGHT together toward the target.' },
-  { t: 'OVERHEAD LUNGE', m: 'Push the LEFT stick toward the target. While moving, swipe the RIGHT stick from the top down to the bottom. Hit the target with it.', show: 'LR', demo: 'over', foe: 1, need: 1, tip: 'Start the RIGHT stick at the top, then slash straight down as you close in.' },
+  { t: 'OVERHEAD LUNGE', m: 'Push the LEFT stick toward the target. While moving, swipe the RIGHT stick from the top down to the bottom. Hit the target with it.', show: 'LR', demo: 'over', foe: 1, need: 1, tip: 'Hold the RIGHT stick at the top for a moment, then swipe it down to the bottom as you close in.' },
   { t: 'CHARGED SLASH', m: 'Drag the RIGHT stick far past its edge and hold still until the skills appear. Keep aiming {F} to charge, then let go to release.', show: 'LR', demo: 'chg', foe: 1, slot: 'chg', need: 1, tip: 'Pull well outside the circle, straight to the {F}. Wait for the ring to fill a little before letting go.' },
   { t: 'ZONE', m: 'Zone slows your enemy while you stay fast. Drag the RIGHT stick far past its edge to the UPPER {F}, on the Zone icon, and hold until it fills.', show: 'LR', demo: 'zone', foe: 1, slot: 'zone', need: 1, tip: 'Keep your thumb far outside the circle and do not move it until the arc is full.' },
   { t: 'INSIDE THE ZONE', m: 'Time is slow for the enemy. Cut the target now while the Zone is active.', show: 'LR', demo: 'swipe', foe: 1, need: 1 },
@@ -4034,7 +4038,7 @@ const Tut = {
     else if (kind === 'step') { L = [ease(ph / 0.25), 0]; ui.label('>>', x + w - 26, y + h / 2 - 12, 2.4, snap > 0.5 ? '#ffd27a' : PAPER); }
     else if (kind === 'crouch') L = [0, snap];
     else if (kind === 'circle') R = [Math.cos(ang), Math.sin(ang)];
-    else if (kind === 'swipe') R = [lerp(-0.7, 0.8, ease((ph - 0.3) / 0.12)), lerp(-0.7, 0.6, ease((ph - 0.3) / 0.12))];
+    else if (kind === 'swipe') { const q = ease((ph - 0.3) / 0.12), c = Math.floor(clock / 2.4) % 3; R = c === 0 ? [0.1, lerp(-0.85, 0.85, q)] : c === 1 ? [0.1, lerp(0.85, -0.85, q)] : [lerp(0.1, 0.9, q), 0]; }
     else if (kind === 'both') { L = [Math.sin(clock * 2), 0]; R = [Math.cos(ang), Math.sin(ang)]; }
     else if (kind === 'lunge') { L = [snap, 0]; R = [snap, 0]; }
     else if (kind === 'over') { const d = ease((ph - 0.45) / 0.15); L = [ease((ph - 0.1) / 0.3), 0]; R = [lerp(0.1, 0.7, d), lerp(-1, 1, d)]; }
