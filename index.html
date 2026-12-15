@@ -220,11 +220,15 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
   s._lowT = (s._lowT || 9) + DT; if (m < 0.35) s._lowT = 0;
   let trig = ctl.slash && SLASHES[ctl.slash] ? ctl.slash : null;
   // player: a cut is a SWIPE. Track where the thumb was 0.2s ago; a long enough move picks the cut by its direction (up, down, toward the foe).
-  const H = s._h || (s._h = []); H.push([ctl.sx * face, ctl.sy]); if (H.length > 13) H.shift();
+  const H = s._h || (s._h = []); H.push([ctl.sx * face, ctl.sy]); if (H.length > 9) H.shift();
   s._cool = Math.max(0, (s._cool || 0) - DT);
   if (!trig && match && match.fighters[0] === f && H.length > 4 && s._cool <= 0 && !s.slash) {
-    const o = H[0], dx = H[H.length - 1][0] - o[0], dy = H[H.length - 1][1] - o[1], L = hyp(dx, dy);
-    if (L > 0.5) { trig = Math.abs(dy) > Math.abs(dx) * 0.9 ? (dy < 0 ? 'up' : 'down') : dx > 0 ? 'right' : null; if (trig) { H.length = 0; s._cool = 0.25; } }
+    const o = H[0], e = H[H.length - 1], dx = e[0] - o[0], dy = e[1] - o[1], L = hyp(dx, dy), front = Math.min(o[0], e[0]) > -0.25;   // never from or into the back half
+    if (L > 0.75 && front) {
+      if (Math.abs(dy) > Math.abs(dx) * 1.2) trig = dy < 0 && o[1] > -0.1 ? 'up' : dy > 0 && o[1] < 0.1 ? 'down' : null;   // from below up / from above down
+      else if (dx > 0 && Math.abs(dy) < L * 0.5) trig = 'right';
+      if (trig) { H.length = 0; s._cool = 0.5; }
+    }
   }
   if (trig === 'left') trig = null;
   if (trig && (!s.slash || s.slash.phase === 'recover')) {
