@@ -2546,10 +2546,14 @@ function paint(c, f, look, wind) {
     poly(c, [[h.x - wt, top], [h.x + wt, top], [lineR + 0.8, ky], [x1 + sw3, hy], [mid, hy + 0.5], [x0 - sw3, hy], [lineL - 0.8, ky]], P2[1]);
     clothTex(c, [[h.x - wt, top], [h.x + wt, top], [lineR + 0.8, ky], [x1 + sw3, hy], [x0 - sw3, hy], [lineL - 0.8, ky]], P2[1], 3);
     for (let i = 1; i < 6; i++) { const u = i / 6, xt = lerp(h.x - wt, h.x + wt, u), xb = lerp(x0, x1, u); cap(c, xt, top + 1, xb, hy - 0.5, 0.3, i % 2 ? P2[0] : P2[2]); }   // pleats
-    { const m2 = tones(main), kb = top + (hy - top) * 0.46, kw = wt + 2.6;      // the kimono skirt: a layered robe lapping over the hakama, open at the front
-      poly(c, [[h.x - wt - 0.5, top], [h.x + wt + 0.5, top], [h.x + kw + sw3 * 0.5, kb], [h.x - kw + sw3 * 0.5, kb]], m2[1]);
-      clothTex(c, [[h.x - wt - 0.5, top], [h.x + wt + 0.5, top], [h.x + kw + sw3 * 0.5, kb], [h.x - kw + sw3 * 0.5, kb]], m2[1], 7);
-      cap(c, h.x + face * 1.5, top, h.x + face * (3.2) + sw3 * 0.5, kb, 0.5, m2[0]); cap(c, h.x - wt - 0.5, top, h.x - kw + sw3 * 0.5, kb, 0.4, m2[0]); cap(c, h.x - kw + sw3 * 0.5, kb, h.x + kw + sw3 * 0.5, kb, 0.5, m2[2]); }
+    { const m2 = tones(main), kb = top + (hy - top) * 0.5, kw = wt + 4.2, N2 = 10, pts = [];      // the kimono skirt: a draped robe that flares over the hakama, with a curved, swaying hem and soft corners
+      pts.push([h.x - wt - 0.5, top], [h.x + wt + 0.5, top]);
+      for (let i = 0; i <= N2; i++) { const u = i / N2, x = h.x + lerp(kw, -kw, u) + sw3 * (0.3 + u * 0.4), y = kb + Math.sin(u * Math.PI) * 2.4 - (i === 0 || i === N2 ? 2.2 : 0); pts.push([x, y]); }   // rounded hem corners: the ends lift
+      const side = k => [h.x + k * (wt + 0.5), top];
+      clothTex(c, pts, m2[1], 7); poly(c, pts, m2[1]); clothTex(c, pts, m2[1], 7);
+      for (let i = 2; i < pts.length - 1; i++) cap(c, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 0.45, m2[2]);       // light hem edge
+      cap(c, h.x + face * 1.6, top, h.x + face * 3.4 + sw3 * 0.4, kb + 1.4, 0.4, m2[0]);                                      // front lapel crease
+      cap(c, side(-1)[0], top, h.x - kw + sw3 * 0.3, kb - 1.6, 0.3, m2[0]); cap(c, side(1)[0], top, h.x + kw + sw3 * 0.3, kb - 1.6, 0.3, m2[0]); }
     cap(c, x0 + 0.5, hy - 0.4, x1 - 0.5, hy - 0.4, 0.5, Ct[1]);                                                                                            // hem band
   }
 
