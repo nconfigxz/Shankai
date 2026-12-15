@@ -220,20 +220,6 @@ function driveBlade(f, ctl, strength, brace, near = 0) {
   s._lowT = (s._lowT || 9) + DT; if (m < 0.35) s._lowT = 0;
   let trig = ctl.slash && SLASHES[ctl.slash] ? ctl.slash : null;
   // player: a cut is a SWIPE. Track where the thumb was 0.2s ago; a long enough move picks the cut by its direction (up, down, toward the foe).
-  // A cut is a SWIPE, judged when the thumb settles: the biggest travel inside the last 0.4s decides it, so centre -> top -> bottom reads as one overhead cut, not a rising one first.
-  const H = s._h || (s._h = []); H.push([ctl.sx * face, ctl.sy]); if (H.length > 24) H.shift();
-  s._cool = Math.max(0, (s._cool || 0) - DT);
-  const aimingSkill = ctl.far || (typeof Sk !== 'undefined' && Sk.s && Sk.s[0] && (Sk.s[0].sel || Sk.s[0].dwell > 0 || Sk.s[0].chg > 0));
-  if (aimingSkill) H.length = 0;
-  if (!trig && match && match.fighters[0] === f && H.length > 6 && s._cool <= 0 && !s.slash) {
-    const n = H.length, e = H[n - 1], v = hyp(e[0] - H[n - 4][0], e[1] - H[n - 4][1]) / (3 * DT);       // thumb speed now
-    let dn = 0, up = 0, fw = 0, rim = false;
-    for (let i = 0; i < n - 1; i++) { if (H[i][0] < -0.25) continue; for (let j = i + 1; j < n; j++) { if (H[j][0] < -0.25) continue; const dy = H[j][1] - H[i][1], dx = H[j][0] - H[i][0];
-      if (Math.abs(dy) > Math.abs(dx) * 1.2) { dn = Math.max(dn, dy); up = Math.max(up, -dy); } else if (dx > 0 && Math.abs(dy) < dx * 0.5) fw = Math.max(fw, dx); } }
-    const span = Math.max(dn, up, fw); if (span > 0.7 && (v < 2.5 || (span > 1.3 && hyp(e[0], e[1]) > 0.95))) {        // settled (or hit the rim): decide
-      trig = fw > Math.max(dn, up) ? 'right' : dn >= up ? 'down' : 'up'; H.length = 0; s._cool = 0.5;
-    }
-  }
   if (trig === 'left') trig = null;
   if (trig && (!s.slash || s.slash.phase === 'recover')) {
     s.slash = { dir: trig, phase: 'wind', t: 0, face, fromA: toLocalA(s.ang, face), fromH: [s.ox * face, s.oy], fromE: s.ext };
@@ -832,7 +818,7 @@ function resolve(world, prev) {
       if (vic.ghost) return;
       const h = findHit(att, p1, vic, p2, blade, k);
       const sl = att.sword.slash;
-      if (h && !att.noCut && (sl ? sl.phase === 'strike' : att.hot !== 0)) { clear[idx] = false; if (!att.inside && att.hitCd <= 0) hits.push([att, vic, h]); }
+      if (h && !att.noCut && sl && sl.phase === 'strike') { clear[idx] = false; if (!att.inside && att.hitCd <= 0) hits.push([att, vic, h]); }
     });
     for (const [att, vic, h] of hits) {                       // applied together so trades are possible
       if (h.speed < TOUCH) { vic.vx += clamp(h.vx * 0.03, -4, 4); continue; }
@@ -2664,7 +2650,7 @@ class Input {
   constructor(el, settings) {
     this.s = settings; this.keys = new Set(); this.ptr = new Map(); this.kx = 0;
     this.L = { x: 0, y: 0 }; this.R = { x: 0, y: 0 }; this.parry = false; this.parryLatch = 0; this.active = false;
-    this.onTap = null; this.onDown = null; this.dodgeLatch = false;
+    this.onTap = null; this.onDown = null; this.dodgeLatch = false; this.atkLatch = false;
     const pos = e => { const r = el.getBoundingClientRect(), k = el.width / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
     el.addEventListener('pointerdown', e => {
       e.preventDefault(); this.onDown?.();
@@ -2678,6 +2664,7 @@ class Input {
       }
       const D = this.layout && this.layout.D;
       if (this.active && (!TUT || TUT.step?.dodge) && D && hyp(p.x - D.x, p.y - D.y) < D.r * 1.35) { role = 'D'; this.dodgeLatch = true; }
+      else if (this.active && (!TUT || TUT.step?.atk) && this.layout.A && hyp(p.x - this.layout.A.x, p.y - this.layout.A.y) < this.layout.A.r * 1.35) { role = 'A'; this.atkLatch = true; }
       else if (this.filter && role !== 'ui') role = this.filter(p, role);
       if ((role === 'L' || role === 'R') && [...this.ptr.values()].some(q => q.role === role)) role = 'done'; // one finger per stick: extra touches never steal a held stick
       this.ptr.set(e.pointerId, { role, x: p.x, y: p.y, sx: p.x, sy: p.y });
@@ -2690,7 +2677,7 @@ class Input {
     for (const tt of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) el.addEventListener(tt, e => e.preventDefault(), { passive: false }); // no scroll/zoom/pull-refresh stealing touches
     document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('gestureend', e => e.preventDefault()); // iOS pinch gesture must not cancel held sticks
     el.addEventListener('contextmenu', e => e.preventDefault());
-    addEventListener('keydown', e => { if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); this.keys.add(e.code); if (e.code === 'Space' || e.code === 'KeyK') this.parryLatch = 8; if (e.code === 'KeyL' && !e.repeat) this.dodgeLatch = true; this.onDown?.(); });
+    addEventListener('keydown', e => { if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); this.keys.add(e.code); if (e.code === 'Space' || e.code === 'KeyK') this.parryLatch = 8; if (e.code === 'KeyL' && !e.repeat) this.dodgeLatch = true; if (e.code === 'KeyJ' && !e.repeat) this.atkLatch = true; this.onDown?.(); });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); });
   }
@@ -2700,7 +2687,7 @@ class Input {
     const L = { x: s.swap ? xr : xl, y, r }, R = { x: s.swap ? xl : xr, y, r };
     const P = { x: R.x + (s.swap ? 1 : -1) * r * 0.45, y: y - r * 1.85, r: r * 0.55 };
     this.home = { L: { x: L.x, y: L.y }, R: { x: R.x, y: R.y } };
-    this.layout = { L, R, P, D: { x: R.x, y: y - r * 3.75, r: r * 0.55 }, pause: { x: w / 2, y: 18 * dpr + safe.t, r: 12 * dpr } };
+    this.layout = { L, R, P, D: { x: R.x, y: y - r * 3.75, r: r * 0.55 }, A: { x: R.x + (s.swap ? -1 : 1) * r * 1.75, y: y - r * 2.7, r: r * 0.62 }, pause: { x: w / 2, y: 18 * dpr + safe.t, r: 12 * dpr } };
     const pz = this.layout.pause; this.layout.fs = { x: pz.x + pz.r * 3.4, y: pz.y, r: pz.r };
     if (_o) for (const q of this.ptr.values()) if (q.role === 'L' || q.role === 'R') { q.x += this.layout[q.role].x - _o[q.role].x; q.y += this.layout[q.role].y - _o[q.role].y; }
   }
@@ -2729,8 +2716,8 @@ class Input {
     }
     if (this.parryLatch > 0) { this.parryLatch--; parry = true; }
     this.L = L; this.R = R; this.parry = parry || k.has('Space') || k.has('KeyK');
-    const dodge = this.dodgeLatch; this.dodgeLatch = false;
-    return { mx: L.x, my: L.y, sx: R.x, sy: R.y, parry: this.parry, far, dodge };
+    const dodge = this.dodgeLatch, attack = this.atkLatch; this.dodgeLatch = false; this.atkLatch = false;
+    return { mx: L.x, my: L.y, sx: R.x, sy: R.y, parry: this.parry, far, dodge, attack };
   }
 }
 
@@ -3163,6 +3150,10 @@ function drawControls() {
   if ((!TUT || TUT.step?.dodge) && g.D) { const d = g.D, u = d.r / 5, a0 = vx.globalAlpha; vx.globalAlpha = a0 * (Sk.canDodge(0) ? 1 : 0.3); vx.fillStyle = '#e9e2d0';      // dodge button: two chevrons and speed lines
     for (let i = -3; i <= 3; i++) for (const ox of [-1, 2.2]) vx.fillRect(d.x + (ox + 1.6 - Math.abs(i) * 0.7) * u, d.y + (i - 0.5) * u, u * 1.3, u);
     vx.fillRect(d.x - 4.2 * u, d.y - 1.5 * u, 2.2 * u, u * 0.7); vx.fillRect(d.x - 4.6 * u, d.y + u, 2.6 * u, u * 0.7); vx.globalAlpha = a0; }
+  if ((!TUT || TUT.step?.atk) && g.A) { const d = g.A, u = d.r / 4.5, a0 = vx.globalAlpha, sl = match && match.fighters[0].sword.slash; vx.globalAlpha = a0 * (sl ? 0.3 : 1);      // attack button: a pixel katana, no background
+    for (let i = -4; i <= 3; i++) { vx.fillStyle = '#e9e2d0'; vx.fillRect(d.x + i * u, d.y - i * u - u / 2, u * 1.4, u * 1.4); vx.fillStyle = '#9fb4c8'; vx.fillRect(d.x + i * u + u * 0.9, d.y - i * u - u / 2, u * 0.5, u * 1.4); }
+    vx.fillStyle = '#c9a24a'; for (let k = -2; k <= 2; k++) vx.fillRect(d.x - 4.4 * u + k * u * 0.8 - 1.2 * u, d.y + 4.4 * u + k * u * 0.8 - u * 0.2, u * 0.9, u * 0.9);
+    vx.fillStyle = '#6e1a20'; vx.fillRect(d.x - 5.6 * u, d.y + 5.2 * u, u * 1.4, u * 1.4); vx.fillRect(d.x - 6.6 * u, d.y + 6.2 * u, u * 1.4, u * 1.4); vx.globalAlpha = a0; }
   vx.fillStyle = '#e9e2d0';
   const q = g.pause; if (!TUT) vx.fillRect(q.x - q.r * 0.55, q.y - q.r * 0.6, q.r * 0.35, q.r * 1.2); if (!TUT) vx.fillRect(q.x + q.r * 0.2, q.y - q.r * 0.6, q.r * 0.35, q.r * 1.2);
   if (!isFs && g.fs) { const f = g.fs, kk = Math.max(2, f.r / 7); vx.fillStyle = '#e9e2d0'; for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const cx2 = f.x + sx * f.r * 0.62, cy2 = f.y + sy * f.r * 0.62; vx.fillRect(Math.min(cx2, cx2 - sx * f.r * 0.5), cy2 - kk / 2, f.r * 0.5, kk); vx.fillRect(cx2 - kk / 2, Math.min(cy2, cy2 - sy * f.r * 0.5), kk, f.r * 0.5); } }
@@ -3262,7 +3253,9 @@ const Sk = {
     if (!this.s.length) { this.zone = null; this.cut = null; if (match) match.dgo = true; return [pc, ai.control(E, P)]; }
     this.think(pc, ai, E, P); this.pre();
     const bot = () => { const o2 = ai.control(E, P); if (ai.pendingSlash) { o2.slash = ai.pendingSlash; ai.pendingSlash = null; } return o2; };
-    pc = { ...pc, slash: pc.slash && SLASHES[pc.slash] ? pc.slash : (pc._slash || null) }; // player flick data arrives on cf; keep it for the sword drive
+    { const me = match.fighters[0], lx = pc.sx * me.face, aiming = this.s[0].sel || this.s[0].dwell > 0 || pc.far;     // the stick only aims; the attack button cuts toward where it points
+      let dir = null; if (pc.attack && !aiming && me.canFight()) dir = pc.sy < -0.4 ? 'down' : pc.sy > 0.4 ? 'up' : lx < -0.45 ? null : 'right';
+      pc = { ...pc, slash: dir }; } // player flick data arrives on cf; keep it for the sword drive
     if (this.cut) this.ec = NEUTRAL; else if (E.go) this.ec = bot();
     if (this.s[1].aim) this.ec = { ...this.ec, sx: 0, sy: 0, parry: false };
     const out = [this.cut ? NEUTRAL : this.s[0].sel && !pc.far ? pc : this.s[0].sel ? { ...pc, sx: 0, sy: 0, slash: null } : pc, this.ec];   // ring aim rests the sword, but a near-rim flick still slashes
@@ -3872,17 +3865,17 @@ function present() {
   drawUI();
 }
 // ── tutorial.js  (first boot, unskippable, teaches by doing)
-const T_STEPS = [
+const T_STEPS = [   // steps from CUTTING on show the attack button (flag set below)
   { t: 'TWO STICKS', m: 'These are your two sticks. LEFT moves your body. RIGHT moves your sword. They are connected and work together as one samurai.', show: 'LR', demo: 'both' },
   { t: 'MOVE', m: 'Drag the LEFT stick to the left, then to the right.', show: 'L', demo: 'move', need: 1, tip: 'Hold the stick to one side and walk a few steps. Then do the other side.' },
   { t: 'DASH', m: 'Flick the LEFT stick quickly to one side. Your samurai dashes.', show: 'L', demo: 'dash', need: 1, tip: 'Start with your thumb in the centre, then snap it to the edge.' },
   { t: 'CROUCH', m: 'Pull the LEFT stick down and hold it to crouch.', show: 'L', demo: 'crouch', need: 1 },
   { t: 'THE SWORD', m: 'Use the RIGHT stick to move your sword. Draw one full circle with it.', show: 'R', demo: 'circle', need: 1, tip: 'Keep your thumb near the edge and go all the way round.' },
-  { t: 'CUTTING', m: 'A slow drag only guides the blade. A quick swipe plays a full cut: swipe UP from the bottom for a rising cut, DOWN from the top for an overhead chop, or toward the enemy for a centre cut. Never from behind. Do 3 cuts.', show: 'R', demo: 'swipe', need: 3, count: 'CUTS' },
+  { t: 'CUTTING', m: 'The RIGHT stick only aims. Tap the sword button beside it to cut. Stick UP = overhead chop, stick DOWN = rising cut, stick forward or centre = centre cut. Stick behind you = no cut. Do 3 cuts.', show: 'R', demo: 'swipe', need: 3, count: 'CUTS' },
   { t: 'BOTH TOGETHER', m: 'Now walk with the LEFT stick and keep swinging with the RIGHT stick at the same time.', show: 'LR', demo: 'both', need: 1 },
-  { t: 'YOUR FIRST TARGET', m: 'This target has no sword and cannot hurt you. Walk up to it and cut it once.', show: 'LR', demo: 'swipe', foe: 1, need: 1, tip: 'Get close, then swipe the RIGHT stick quickly up, down or forward.' },
+  { t: 'YOUR FIRST TARGET', m: 'This target has no sword and cannot hurt you. Walk up to it and cut it once.', show: 'LR', demo: 'swipe', foe: 1, need: 1, tip: 'Get close, aim the RIGHT stick, then tap the sword button.' },
   { t: 'LUNGE', m: 'Flick BOTH sticks toward the target at the same moment. You dash in and cut. Hit the target with it.', show: 'LR', demo: 'lunge', foe: 1, need: 1, tip: 'Stand a short step away. Flick LEFT and RIGHT together toward the target.' },
-  { t: 'OVERHEAD LUNGE', m: 'Push the LEFT stick toward the target. While moving, swipe the RIGHT stick from the top down to the bottom. Hit the target with it.', show: 'LR', demo: 'over', foe: 1, need: 1, tip: 'Hold the RIGHT stick at the top for a moment, then swipe it down to the bottom as you close in.' },
+  { t: 'OVERHEAD LUNGE', m: 'Push the LEFT stick toward the target. While moving, hold the RIGHT stick UP and tap the sword button for an overhead chop. Hit the target with it.', show: 'LR', demo: 'over', foe: 1, need: 1, tip: 'Keep the RIGHT stick pushed up, then tap the sword button as you close in.' },
   { t: 'CHARGED SLASH', m: 'Drag the RIGHT stick far past its edge and hold still until the skills appear. Keep aiming {F} to charge, then let go to release.', show: 'LR', demo: 'chg', foe: 1, slot: 'chg', need: 1, tip: 'Pull well outside the circle, straight to the {F}. Wait for the ring to fill a little before letting go.' },
   { t: 'ZONE', m: 'Zone slows your enemy while you stay fast. Drag the RIGHT stick far past its edge to the UPPER {F}, on the Zone icon, and hold until it fills.', show: 'LR', demo: 'zone', foe: 1, slot: 'zone', need: 1, tip: 'Keep your thumb far outside the circle and do not move it until the arc is full.' },
   { t: 'INSIDE THE ZONE', m: 'Time is slow for the enemy. Cut the target now while the Zone is active.', show: 'LR', demo: 'swipe', foe: 1, need: 1 },
@@ -3894,6 +3887,7 @@ const T_STEPS = [
   { t: 'STAY ALIVE', m: 'Real enemies carry swords, and one good cut can end a fight. Your wounds stay with you into the next duel. After a win you can tend them.', show: '', demo: 'none' },
   { t: 'PAUSE', m: 'During a duel, the pause button sits at the top centre of the screen. You are now ready for the long road.', show: '', demo: 'none', pause: 1, last: 1 },
 ];
+{ const i0 = T_STEPS.findIndex(x => x.t === 'CUTTING'); T_STEPS.forEach((x, i) => { if (i >= i0) x.atk = 1; }); }
 const T_IDLE = { mx: 0, my: 0, sx: 0, sy: 0, parry: false };
 const T_SKILL = { chg: 0, zone: -Math.PI / 3, fin: -2 * Math.PI / 3, ult: -Math.PI };
 
@@ -4038,7 +4032,7 @@ const Tut = {
     else if (kind === 'step') { L = [ease(ph / 0.25), 0]; ui.label('>>', x + w - 26, y + h / 2 - 12, 2.4, snap > 0.5 ? '#ffd27a' : PAPER); }
     else if (kind === 'crouch') L = [0, snap];
     else if (kind === 'circle') R = [Math.cos(ang), Math.sin(ang)];
-    else if (kind === 'swipe') { const q = ease((ph - 0.3) / 0.12), c = Math.floor(clock / 2.4) % 3; R = c === 0 ? [0.1, lerp(-0.85, 0.85, q)] : c === 1 ? [0.1, lerp(0.85, -0.85, q)] : [lerp(0.1, 0.9, q), 0]; }
+    else if (kind === 'swipe') { const q = ease((ph - 0.3) / 0.12), c = Math.floor(clock / 2.4) % 3; R = c === 0 ? [0.1, -0.85] : c === 1 ? [0.1, 0.85] : [0.9, 0]; if (q > 0.5) ui.label('TAP', x + w - 40, y + h / 2 - 8, 1.6, '#ffd27a'); }
     else if (kind === 'both') { L = [Math.sin(clock * 2), 0]; R = [Math.cos(ang), Math.sin(ang)]; }
     else if (kind === 'lunge') { L = [snap, 0]; R = [snap, 0]; }
     else if (kind === 'over') { const d = ease((ph - 0.45) / 0.15); L = [ease((ph - 0.1) / 0.3), 0]; R = [lerp(0.1, 0.7, d), lerp(-1, 1, d)]; }
