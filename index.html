@@ -2537,9 +2537,9 @@ function paint(c, f, look, wind) {
   if (gFur && !lost) for (let i = 0; i < 16; i++) { const u = 0.03 + (i % 4) * 0.035, k = -10 + i * 0.9, p = TP(u, k), col = ['#2a211a', '#41352a', '#56483a'][i % 3]; cap(c, p[0], p[1], p[0] - face * 1.5, p[1] + 3 + (i * 7) % 4, 1.6, col, 0.3); }
   leg('F', false);
   if (f.legs() > 0 && !L.has('kF') && !L.has('kB') && !L.has('fF') && !L.has('fB')) {   // the hakama is a long A-line dress from the waist to the ground; the legs are hidden under it
-    const fx = [J.fF.x, J.fB.x], x0 = Math.min(...fx) - 6.5 * (1 + w * 0.08), x1 = Math.max(...fx) + 6.5 * (1 + w * 0.08), hy = Math.min(GROUND - 0.5, Math.max(J.fF.y, J.fB.y) + 1), wt = 5.2 + w, mid = (x0 + x1) / 2, top = h.y - 3;
-    const side = (x, k) => [[mid + (x - mid) * 0.35 + k * 0 , top + (hy - top) * 0.42]];
-    poly(c, [[h.x - wt, top], [h.x + wt, top], [h.x + wt + 1.5, top + (hy - top) * 0.3], ...side(x1, 1), [x1, hy], [mid, hy + 0.5], [x0, hy], ...side(x0, -1), [h.x - wt - 1.5, top + (hy - top) * 0.3]], P2[1]);
+    const fx = [J.fF.x, J.fB.x], kx = [J.kF.x, J.kB.x], pad = 6.5 * (1 + w * 0.08), x0 = Math.min(...fx) - pad, x1 = Math.max(...fx) + pad, hy = Math.min(GROUND - 0.5, Math.max(J.fF.y, J.fB.y) + 1), wt = 5.2 + w, mid = (x0 + x1) / 2, top = h.y - 3;
+    const ky = (J.kF.y + J.kB.y) / 2, kl = Math.min(...kx, x0 + pad) - pad + 1, kr = Math.max(...kx, x1 - pad) + pad - 1;       // the skirt always covers hip, both knees and both feet: no gaps between the legs
+    poly(c, [[h.x - wt, top], [h.x + wt, top], [Math.max(kr, h.x + wt + 1), ky], [x1, hy], [mid, hy + 0.5], [x0, hy], [Math.min(kl, h.x - wt - 1), ky]], P2[1]);
     for (let i = 1; i < 6; i++) { const u = i / 6, xt = lerp(h.x - wt, h.x + wt, u), xb = lerp(x0, x1, u); cap(c, xt, top + 1, xb, hy - 0.5, 0.3, i % 2 ? P2[0] : P2[2]); }   // pleats
     cap(c, x0 + 0.5, hy - 0.4, x1 - 0.5, hy - 0.4, 0.5, Ct[1]);                                                                                            // hem band
     for (const F2 of [J.fF, J.fB]) rect(c, Math.round(F2.x + face * 1), hy - 0.5, 3, 1.5, '#57524a');                                                       // tabi tips under the hem
