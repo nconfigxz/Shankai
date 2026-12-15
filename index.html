@@ -2500,10 +2500,6 @@ function paint(c, f, look, wind) {
   const q = f.sword.pose ? f.sword.saya : null;
   drawSaya(c, look, q || { x: h.x, y: h.y - 2 }, q ? q.a : Math.atan2(10 + Math.sin(t * 2.1) * 0.6, -face * 17), q ? 27 : 24, face);
   arm('B', true); leg('B', true);
-  if (f.legs() > 1 && !L.has('kF') && !L.has('kB') && !L.has('fF') && !L.has('fB')) {   // one continuous hakama skirt joins both legs, so it hangs like cloth from waist to ankle
-    const sc2 = [1.15, 0.95, 0.85, 1.0][look.lower] || 1, hf = lP(J.kF, J.fF, 0.93), hb = lP(J.kB, J.fB, 0.93), wd2 = (7.2 + w) * sc2;
-    poly(c, [[h.x - face * (4.8 + w), h.y - 1], [h.x + face * (4.8 + w), h.y - 1], [hf.x + face * wd2 * 0.95, hf.y], [hf.x - face * wd2 * 0.8, hf.y], [hb.x + face * wd2 * 0.8, hb.y], [hb.x - face * wd2 * 0.95, hb.y]], P2[0]);
-  }
   if (look.outer === 1) strand(c, chain(f, 'tail', h.x - face * 3, h.y - 6, 4, 4.5, wind), 5, 3.6, Ct[0]);
 
   if (look.outer === 4 && !L.has('neck')) { const ch = chain(f, 'cape', top.x - face * 3, top.y + 1, 5, 5, wind); strand(c, ch, 3.5, 6, '#2e2619'); strand(c, ch, 1.5, 2.5, '#463a26'); }
@@ -2540,8 +2536,14 @@ function paint(c, f, look, wind) {
   if (gSode && !lost) { const Ar = tones('#34363d'), n2 = gSode === 2 ? 3 : 2; for (let i = 0; i < n2; i++) { const u = 0.08 + i * 0.13, r = 7.5 + gSode + i * 1.2; shape([[u, -r], [u, -1], [u + 0.12, -1], [u + 0.12, -r - 0.6]], Ar[1]); const p = TP(u, -r), q = TP(u, -1); cap(c, p[0], p[1], q[0], q[1], 0.35, Ar[2]); const a = TP(u + 0.11, -r), b2 = TP(u + 0.11, -1); cap(c, a[0], a[1], b2[0], b2[1], 0.25, '#6e1219'); } }
   if (gFur && !lost) for (let i = 0; i < 16; i++) { const u = 0.03 + (i % 4) * 0.035, k = -10 + i * 0.9, p = TP(u, k), col = ['#2a211a', '#41352a', '#56483a'][i % 3]; cap(c, p[0], p[1], p[0] - face * 1.5, p[1] + 3 + (i * 7) % 4, 1.6, col, 0.3); }
   leg('F', false);
-  if (f.legs() > 0) { shape([[0.95, -wa - 1.2], [0.95, wa + 1.2], [1.5, wa + 3.4], [1.45, 0], [1.55, -wa - 3.4]], P2[1]);
-    for (const k of [-0.6, -0.15, 0.3, 0.75]) { const p = TP(0.99, wa * k), q = TP(1.5, (wa + 2.6) * k); cap(c, p[0], p[1], q[0], q[1], 0.25, P2[0]); cap(c, p[0] + 0.5, p[1], q[0] + 0.5, q[1], 0.25, P2[2]); } }
+  if (f.legs() > 0 && !L.has('kF') && !L.has('kB') && !L.has('fF') && !L.has('fB')) {   // the hakama is a long A-line dress from the waist to the ground; the legs are hidden under it
+    const fx = [J.fF.x, J.fB.x], x0 = Math.min(...fx) - 6.5 * (1 + w * 0.08), x1 = Math.max(...fx) + 6.5 * (1 + w * 0.08), hy = Math.min(GROUND - 0.5, Math.max(J.fF.y, J.fB.y) + 1), wt = 5.2 + w, mid = (x0 + x1) / 2, top = h.y - 3;
+    const side = (x, k) => [[mid + (x - mid) * 0.35 + k * 0 , top + (hy - top) * 0.42]];
+    poly(c, [[h.x - wt, top], [h.x + wt, top], [h.x + wt + 1.5, top + (hy - top) * 0.3], ...side(x1, 1), [x1, hy], [mid, hy + 0.5], [x0, hy], ...side(x0, -1), [h.x - wt - 1.5, top + (hy - top) * 0.3]], P2[1]);
+    for (let i = 1; i < 6; i++) { const u = i / 6, xt = lerp(h.x - wt, h.x + wt, u), xb = lerp(x0, x1, u); cap(c, xt, top + 1, xb, hy - 0.5, 0.3, i % 2 ? P2[0] : P2[2]); }   // pleats
+    cap(c, x0 + 0.5, hy - 0.4, x1 - 0.5, hy - 0.4, 0.5, Ct[1]);                                                                                            // hem band
+    for (const F2 of [J.fF, J.fB]) rect(c, Math.round(F2.x + face * 1), hy - 0.5, 3, 1.5, '#57524a');                                                       // tabi tips under the hem
+  }
 
   if (L.has('head')) { const e = cutEnd('head'); if (e) stump(c, e, 2.2); }
   else { seg(n, lP(n, J.head, 0.6), 2.2, 2, S, false); headArt(c, f, look, wind); }
