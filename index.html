@@ -2500,6 +2500,10 @@ function paint(c, f, look, wind) {
   const q = f.sword.pose ? f.sword.saya : null;
   drawSaya(c, look, q || { x: h.x, y: h.y - 2 }, q ? q.a : Math.atan2(10 + Math.sin(t * 2.1) * 0.6, -face * 17), q ? 27 : 24, face);
   arm('B', true); leg('B', true);
+  if (f.legs() > 1 && !L.has('kF') && !L.has('kB') && !L.has('fF') && !L.has('fB')) {   // one continuous hakama skirt joins both legs, so it hangs like cloth from waist to ankle
+    const sc2 = [1.15, 0.95, 0.85, 1.0][look.lower] || 1, hf = lP(J.kF, J.fF, 0.93), hb = lP(J.kB, J.fB, 0.93), wd2 = (7.2 + w) * sc2;
+    poly(c, [[h.x - face * (4.8 + w), h.y - 1], [h.x + face * (4.8 + w), h.y - 1], [hf.x + face * wd2 * 0.95, hf.y], [hf.x - face * wd2 * 0.8, hf.y], [hb.x + face * wd2 * 0.8, hb.y], [hb.x - face * wd2 * 0.95, hb.y]], P2[0]);
+  }
   if (look.outer === 1) strand(c, chain(f, 'tail', h.x - face * 3, h.y - 6, 4, 4.5, wind), 5, 3.6, Ct[0]);
 
   if (look.outer === 4 && !L.has('neck')) { const ch = chain(f, 'cape', top.x - face * 3, top.y + 1, 5, 5, wind); strand(c, ch, 3.5, 6, '#2e2619'); strand(c, ch, 1.5, 2.5, '#463a26'); }
