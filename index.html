@@ -2147,45 +2147,36 @@ const limb = (c, a, b, r0, r1, col) => limb3(c, a, b, r0, r1, col, 0);
 const _blobRows = new Map();
 function blobRaw(c, x, y, rx, ry, col) { c.fillStyle = col; if (Number.isInteger(rx) && Number.isInteger(ry)) { const k = rx + ',' + ry; let rows = _blobRows.get(k); if (!rows) { rows = []; for (let j = -ry; j <= ry; j++) rows.push([j, Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx)]); _blobRows.set(k, rows); } for (let i = 0; i < rows.length; i++) c.fillRect(Math.round(x) - rows[i][1], Math.round(y) + rows[i][0], rows[i][1] * 2 + 1, 1); return; } for (let j = -ry; j <= ry; j++) { const w = Math.round(Math.sqrt(Math.max(0, 1 - (j / (ry + 0.01)) ** 2)) * rx); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1); } }
 
-// -- 100 Samurai sword designs: [curve, width, steel, edge, handle, guard]
-// Colours stay dark only: black, white, grey, dark red outline, dark brown or metal handles.
+// -- 100 katana designs: 20 blade forms x 5 finishes, each with its own handle and guard. Length and reach are identical for all (balanced stats); only shape, curve, thickness, tip, temper line, grooves and grain differ.
+// BLADES[i] = [curve, width, steel, edge, handle, guard, form]. form: p = where the curve peaks (0.3 near the hilt ... 0.7 near the tip), tip = round | long | blunt | kog (double-edged), ham = temper line, bohi = grooves, shin = ridge line, hada = grain.
 const DK = '#14101c', DKRED = '#4a0d14';
-const BLADES = [
-[0.07,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.07,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.07,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
-[0.07,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.07,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.07,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
-[0.07,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.07,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.07,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
-[0.07,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],
-[0,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],
-[0,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],
-[0,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0.13,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],
-[0.13,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.13,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0.13,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],
-[0.13,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.13,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0.13,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],
-[0.13,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.13,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0.13,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],
-[0.045,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.045,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.045,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
-[0.045,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.045,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.045,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
-[0.045,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.045,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.045,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
-[0.045,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[-0.03,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[-0.03,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],
-[-0.03,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[-0.03,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[-0.03,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],
-[-0.03,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[-0.03,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[-0.03,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],
-[-0.03,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[-0.03,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[-0.06,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],
-[-0.06,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[-0.06,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[-0.06,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],
-[-0.06,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[-0.06,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[-0.06,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],
-[-0.06,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[-0.06,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[-0.06,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],
-[0.09,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.09,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.09,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
-[0.09,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.09,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.09,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
-[0.09,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.09,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.09,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
-[0.09,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0.02,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.02,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],
-[0.02,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0.02,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.02,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],
-[0.02,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0.02,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.02,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],
-[0.02,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0.02,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],[0.11,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],
-[0.11,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.11,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],[0.11,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],
-[0.11,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.11,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],[0.11,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],
-[0.11,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.11,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],[0.11,0.95,'#5d6678','#aebdd4','#241a20','#2c3038'],
-[0.05,1.00,'#aeb8c6','#f2f6ff','#241a20','#3a3f4a'],[0.05,0.85,'#8e97a8','#e8eef8','#2e1c12','#454a58'],[0.05,1.15,'#c7d0de','#ffffff','#17161b','#555b66'],
-[0.05,0.85,'#788296','#b9c6dc','#3a2a16','#2c3038'],[0.05,1.00,'#9aa6b8','#ffffff','#20141c','#3a3f4a'],[0.05,1.30,'#aeb8c6','#f2f6ff','#4a0d14','#2c3038'],
-[0.05,0.70,'#6d7789','#c9d4e6','#17161b','#454a58'],[0.05,1.00,'#8e97a8','#ffffff','#32262e','#555b66'],[0.05,1.15,'#b6c0d2','#ffffff','#3a2a16','#3a3f4a'],
-[0.05,0.95,'#5d6678','#aebdd4','#241a20','#2c3038']
+const FORMS = [   // c = curve depth as a fraction of blade length
+  { c: 0.12, p: 0.34, w: 1.00, tip: 'round', ham: 'gunome',   bohi: 1 },                     // tachi: deep curve near the hilt
+  { c: 0.07, p: 0.50, w: 1.00, tip: 'round', ham: 'notare',   bohi: 0 },                     // uchigatana
+  { c: 0.05, p: 0.50, w: 0.78, tip: 'round', ham: 'suguha',   bohi: 0 },                     // wakizashi: slim
+  { c: 0.00, p: 0.50, w: 1.00, tip: 'long',  ham: 'suguha',   bohi: 0 },                     // chokuto: dead straight
+  { c: 0.01, p: 0.50, w: 1.30, tip: 'blunt', ham: 'none',     bohi: 0, hada: 1 },            // ninjato: thick and straight
+  { c: 0.10, p: 0.45, w: 1.40, tip: 'long',  ham: 'midare',   bohi: 2 },                     // odachi: wide, grand tip
+  { c: 0.06, p: 0.66, w: 0.95, tip: 'kog',   ham: 'notare',   bohi: 0 },                     // kogarasu-maru: double-edged tip
+  { c: 0.04, p: 0.50, w: 0.68, tip: 'round', ham: 'suguha',   bohi: 1 },                     // needle thin
+  { c: 0.15, p: 0.30, w: 1.05, tip: 'round', ham: 'togari',   bohi: 0 },                     // deep koshi-zori
+  { c: 0.09, p: 0.70, w: 0.90, tip: 'round', ham: 'gunome',   bohi: 0 },                     // saki-zori: curves near the tip
+  { c: 0.08, p: 0.50, w: 1.15, tip: 'long',  ham: 'midare',   bohi: 1, shin: 1 },            // broad, ridged
+  { c: 0.03, p: 0.45, w: 1.10, tip: 'blunt', ham: 'notare',   bohi: 2 },                     // cleaver-like
+  { c: 0.13, p: 0.55, w: 0.85, tip: 'long',  ham: 'togari',   bohi: 0, shin: 1 },            // moon blade: sweeping
+  { c: 0.02, p: 0.50, w: 0.85, tip: 'kog',   ham: 'suguha',   bohi: 1 },                     // straight double-tip
+  { c: 0.11, p: 0.40, w: 1.25, tip: 'round', ham: 'gunome',   bohi: 1, hada: 1 },            // heavy folded
+  { c: 0.05, p: 0.55, w: 1.20, tip: 'long',  ham: 'none',     bohi: 0, hada: 1, shin: 1 },   // plain war blade
+  { c: 0.07, p: 0.35, w: 0.92, tip: 'round', ham: 'midare',   bohi: 2 },                     // twin-groove tachi
+  { c: 0.14, p: 0.62, w: 1.00, tip: 'kog',   ham: 'togari',   bohi: 0 },                     // curved double-tip
+  { c: 0.03, p: 0.50, w: 1.02, tip: 'round', ham: 'gunome',   bohi: 1, shin: 1 },            // near-straight blade
+  { c: 0.10, p: 0.50, w: 0.75, tip: 'long',  ham: 'notare',   bohi: 1 },                     // long slim curve
 ];
+const FINISH = [['#aeb8c6', '#f2f6ff'], ['#8e97a8', '#e8eef8'], ['#c7d0de', '#ffffff'], ['#6d7789', '#c9d4e6'], ['#788296', '#b9c6dc']];
+const HANDLES = ['#241a20', '#2e1c12', '#17161b', '#3a2a16', '#20141c', '#4a0d14', '#32262e', '#1c2230'], GUARDS = ['#3a3f4a', '#454a58', '#555b66', '#2c3038', '#4a3a24', '#5a2a30'];
+const BLADES = Array.from({ length: 100 }, (_, i) => { const F = FORMS[i % 20], fin = FINISH[i / 20 | 0]; return [F.c * 0.7, F.w, fin[0], fin[1], HANDLES[(i * 3 + (i / 20 | 0)) % 8], GUARDS[(i * 7) % 6], F]; });
+// curve profile: 0 at both ends, peak at u = p
+const bend = (u, p) => Math.sin(Math.PI * Math.pow(u, Math.log(0.5) / Math.log(clamp(p || 0.5, 0.2, 0.8))));
 const bladeOf = look => BLADES[((look && (look.sword != null ? look.sword : look.blade)) || 0) % 100] || BLADES[0];
 
 // saya: one per blade. Curve and width follow the blade; lacquer (ones digit) and fittings (tens digit) make all 100 distinct.
@@ -2194,7 +2185,7 @@ function drawSaya(c, look, a, ang, len, fc) {
   const id = ((look && (look.sword != null ? look.sword : look.blade)) || 0) % 100, bd = bladeOf(look), trim = bd[5];
   const col = LACQUER[id % 10], kind = id / 10 | 0, r = 0.75 + bd[1] * 0.8;
   const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx, es = nx * fc >= 0 ? 1 : -1;
-  const at = (u, o = 0) => { const k = -Math.sin(u * Math.PI) * len * bd[0] * es + o; return [a.x + dx * len * u + nx * k, a.y + dy * len * u + ny * k]; };
+  const at = (u, o = 0) => { const k = -bend(u, bd[6].p) * len * bd[0] * es + o; return [a.x + dx * len * u + nx * k, a.y + dy * len * u + ny * k]; };
   const line = (u, v, w, color, o = 0) => { const p = at(u, o), q = at(v, o); cap(c, p[0], p[1], q[0], q[1], w, color); };
   const run = (w, color, o) => { for (let i = 0; i < 8; i++) line(i / 8, (i + 1) / 8, w, color, o); };
   const band = (u, color, w = 0.7) => { const p = at(u, r), q = at(u, -r); cap(c, p[0], p[1], q[0], q[1], w, color); };
@@ -2212,6 +2203,10 @@ function drawSaya(c, look, a, ang, len, fc) {
   else if (kind === 9) { band(0.5, '#b8913a', 1.1); line(0.8, 1, r + 0.3, '#2c3038'); }
 }
 
+// blade width profile along u (1 at the hilt, narrowing towards the tip by form)
+const tpr = (u, tip) => { const t0 = { round: 0.72, long: 0.55, blunt: 0.9, kog: 0.66 }[tip] || 0.72, k = { round: 0.85, long: 0.9, blunt: 0.4, kog: 0.7 }[tip] || 0.85; return 1 - Math.max(0, u - t0) / (1 - t0) * k; };
+// temper-line pattern, 0..1 (distance of the line from the edge side)
+const ham = (kind, u, id) => { const ph = (id % 10) * 0.7; return kind === 'suguha' ? 0.02 * Math.sin(u * 5 + ph) : kind === 'notare' ? 0.16 * Math.sin(u * 13 + ph) : kind === 'gunome' ? 0.26 * Math.abs(Math.sin(u * 8.5 + ph)) - 0.1 : kind === 'midare' ? 0.18 * Math.sin(u * 17 + ph) + 0.12 * Math.sin(u * 6.3 + 1 + ph) : 0.3 * Math.abs(((u * 7 + ph) % 1) - 0.5) * 2 - 0.12; };
 function drawSword(c, s, look, blood, fc = 1, rest = 0) {
   const dx = Math.cos(s.ang), dy = Math.sin(s.ang); let nx = -dy, ny = dx;
   const bd = bladeOf(look), curve = bd[0], wd0 = bd[1], steel = bd[2], edge = bd[3], handle = bd[4], guard = bd[5];
@@ -2225,11 +2220,12 @@ function drawSword(c, s, look, blood, fc = 1, rest = 0) {
   if (!s.sheath) {
     s._es = (s._es ?? fc) + clamp((Math.abs(s.av || 0) > 2.5 ? Math.sign(s.av) : nx * fc >= 0 ? 1 : -1) - (s._es ?? fc), -0.34, 0.34);
     const es = s._es, len = hyp(s.tx - s.bx, s.ty - s.by) || BLADE;
-    const wd = wd0, N = 12;
-    const ptAt = (u, off) => { const k = -Math.sin(u * Math.PI) * len * curve * es + off * es; return [lerp(s.bx, s.tx, u) + nx * k, lerp(s.by, s.ty, u) + ny * k]; };
+    const wd = wd0, N = 14, F = bd[6], id = ((look.sword != null ? look.sword : look.blade) || 0) % 100;
+    const ptAt = (u, off) => { const k = -bend(u, F.p) * len * curve * es + off * es; return [lerp(s.bx, s.tx, u) + nx * k, lerp(s.by, s.ty, u) + ny * k]; };
     const edgePts = [], spinePts = [], midPts = [];
-    for (let i = 0; i <= N; i++) { const u = i / N, taper = 1 - Math.max(0, u - 0.72) / 0.28 * 0.85; edgePts.push(ptAt(u, 1.05 * wd * taper)); spinePts.push(ptAt(u, -1.05 * wd * taper)); midPts.push(ptAt(u, 0.15 * wd * taper)); }
+    for (let i = 0; i <= N; i++) { const u = i / N, taper = tpr(u, F.tip); edgePts.push(ptAt(u, 1.05 * wd * taper)); spinePts.push(ptAt(u, -1.05 * wd * taper)); midPts.push(ptAt(u, 0.15 * wd * taper)); }
     const tip = ptAt(1, 0); edgePts[N] = tip; spinePts[N] = tip;
+    if (F.tip === 'blunt') { edgePts[N] = ptAt(1, 0.5 * wd); spinePts[N] = ptAt(1, -0.5 * wd); }
     const poly = pts => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); };
     poly(spinePts.slice().reverse().concat(edgePts)); c.fillStyle = DKRED; c.fill();           // dark red outline pass
     const inner = edgePts.map((p, i) => { const m = ptAt(i / N, 0); return [m[0] + (p[0] - m[0]) * 0.72, m[1] + (p[1] - m[1]) * 0.72]; });
@@ -2237,6 +2233,15 @@ function drawSword(c, s, look, blood, fc = 1, rest = 0) {
     poly(innerS.slice().reverse().concat(inner)); c.fillStyle = steel; c.fill();               // steel body
     poly(innerS.slice().reverse().concat(midPts)); c.fillStyle = mx(steel, '#101018', 0.38); c.fill(); // spine shade
     poly(midPts.slice().reverse().concat(inner)); c.fillStyle = mx(steel, '#ffffff', 0.22); c.fill(); // flat light
+    // temper line (hamon): lighter hardened steel between the edge and a wavy line
+    if (F.ham !== 'none') { const M = 28, hp = []; for (let i = 0; i <= M; i++) { const u = i / M, w = 0.5 + ham(F.ham, u, id); hp.push(ptAt(u, 1.05 * wd * 0.72 * tpr(u, F.tip) * (1 - w * 0.9))); }
+      const ep = []; for (let i = 0; i <= M; i++) ep.push(ptAt(i / M, 1.05 * wd * 0.72 * tpr(i / M, F.tip)));
+      poly(hp.concat(ep.reverse())); c.fillStyle = mx(steel, '#ffffff', 0.4); c.fill();
+      for (let i = 0; i < M; i++) cap(c, hp[i][0], hp[i][1], hp[i + 1][0], hp[i + 1][1], 0.32, 'rgba(255,255,255,0.8)'); }
+    for (let i = 0; i < 2 * (F.bohi || 0); i++) { const off = -0.38 * wd - (i % 2) * 0.3 * wd, a0 = 0.08 + (i > 1 ? 0.04 : 0), a1 = 0.7 - (i > 1 ? 0.06 : 0); if (F.bohi === 1 && i > 0) break; if (F.bohi === 2 && i > 1) break; for (let k = 0; k < 10; k++) { const u0 = lerp(a0, a1, k / 10), u1 = lerp(a0, a1, (k + 1) / 10), p0 = ptAt(u0, off), p1 = ptAt(u1, off); cap(c, p0[0], p0[1], p1[0], p1[1], 0.3, mx(steel, '#000000', 0.5)); } }   // grooves
+    if (F.shin) for (let i = 0; i < N; i++) { const u = i / N; if (u < 0.1 || u > 0.92) continue; const p0 = ptAt(u, -0.12 * wd), p1 = ptAt(u + 1 / N, -0.12 * wd); cap(c, p0[0], p0[1], p1[0], p1[1], 0.28, 'rgba(255,255,255,0.5)'); }   // ridge line
+    if (F.hada) for (let i = 0; i < 16; i++) { const u = 0.12 + ((id * 7 + i * 13) % 80) / 100, off = (((id + i * 5) % 7) / 7 - 0.5) * 1.3 * wd * tpr(u, F.tip), p0 = ptAt(u, off), p1 = ptAt(Math.min(1, u + 0.06), off); cap(c, p0[0], p0[1], p1[0], p1[1], 0.22, 'rgba(20,24,34,0.35)'); }   // folded-steel grain
+    if (F.tip === 'kog') for (let i = Math.floor(N * 0.74); i < N; i++) { const a = ptAt(i / N, -0.5 * wd * tpr(i / N, F.tip)), z = ptAt((i + 1) / N, -0.5 * wd * tpr((i + 1) / N, F.tip)); cap(c, a[0], a[1], z[0], z[1], 0.4, edge); }   // second cutting edge
     for (let i = 0; i < N; i++) { const a = inner[Math.min(i + 1, N)], z = inner[i]; cap(c, a[0], a[1], z[0], z[1], 0.45, edge); } // bright edge line
     for (let i = 0; i < N; i++) { const a = midPts[i], z = midPts[Math.min(i + 1, N)]; cap(c, a[0], a[1], z[0], z[1], 0.35, 'rgba(240,246,255,0.55)'); }
     if (blood > 0.05) for (let i = 0; i < N; i++) { if (i / N > 1 - blood * 0.8) { const a = ptAt(i / N, 0), z = ptAt(Math.min((i + 1) / N, 1), 0); cap(c, a[0], a[1], z[0], z[1], Math.max(0.6, wd * 0.8), '#7a0a12'); } }
@@ -3862,25 +3867,18 @@ function present() {
   } else { vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); Sk.view = { sx: 0, sy: 0, kx: k, ky: k, ox: (W0 - dw) / 2, oy: (H0 - dh) / 2, sw: W, sh: H }; vx.drawImage(world, (W0 - dw) / 2 | 0, (H0 - dh) / 2 | 0, dw, dh); }
   drawUI();
 }
-// 32x32 attack icon, white only like the other buttons: a katana with a swing trail fading out behind it.
+// 32x32 attack icon, white only: a katana blade cut off flat at the base (no hilt, no guard), curved with a bright edge and a spine line.
 let _atk = null;
 function atkSprite() {
   if (_atk) return _atk;
   const N = 32, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
-  const ax = 5.5, ay = 26.5, bx = 26.5, by = 5.5, L = hyp(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux, A0 = Math.atan2(uy, ux);
-  const px = (x, y, a) => { g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(x, y, 1, 1); };
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {            // trail: three thin arcs swept round the hilt, fading with distance from the blade
-    const dx = x + 0.5 - ax, dy = y + 0.5 - ay, r = hyp(dx, dy), sw = wrap(Math.atan2(dy, dx) - A0);
-    if (sw < 0.16 || sw > 0.85) continue;
-    const th = 5.5 * Math.pow(1 - (sw - 0.16) / 0.69, 1.2);                                  // crescent: thick beside the blade, thinning away
-    if (th > 0.8 && r <= 24 && r > 24 - th) px(x, y, clamp(0.95 - sw * 0.9, 0.12, 0.9));
-  }
+  const ax = 4.5, ay = 27.5, bx = 27.5, by = 4.5, L = hyp(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const qx = x + 0.5 - ax, qy = y + 0.5 - ay, t = (qx * ux + qy * uy) / L, d = qx * nx + qy * ny, ad = Math.abs(d);
-    if (t >= -0.04 && t < 0.0 && ad < 1.5) px(x, y, 1);                                          // pommel
-    else if (t >= 0 && t < 0.17 && ad < 1.05 && Math.floor(t * L / 1.3) % 2 === 0) px(x, y, 1);   // wrapped hilt
-    else if (t >= 0.17 && t < 0.215 && ad < 3.1) px(x, y, 1);                                    // guard
-    else if (t >= 0.215 && t <= 1.0 && ad < 1.35 * (1 - Math.pow((t - 0.215) / 0.785, 4)) + 0.3) px(x, y, d < -0.2 ? 0.8 : 1);   // blade, spine a touch dimmer
+    const qx = x + 0.5 - ax, qy = y + 0.5 - ay, t0 = (qx * ux + qy * uy) / L, d0 = qx * nx + qy * ny, t = t0, d = d0 + Math.sin(Math.PI * clamp(t0, 0, 1)) * 2.6;   // the blade bows towards its spine
+    if (t < 0 || t > 1.0) continue;
+    const w = 2.7 * (1 - Math.pow(t, 3.6)) + 0.3, ad = Math.abs(d); if (ad > w) continue;
+    const a = d > w * 0.55 ? 1 : d < -w * 0.62 ? 0.55 : 0.85;                                         // bright cutting edge, dim spine, mid flat
+    g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(x, y, 1, 1);
   }
   return _atk = cv;
 }
