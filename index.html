@@ -2457,7 +2457,7 @@ function paint(c, f, look, wind) {
   const leg = (s, far) => {
     const K = J['k' + s], F = J['f' + s], reg = s === 'F' ? 'legR' : 'legL', hak = true, sc = [1.15, 0.95, 0.85, 1.0][look.lower] || 1;   // every legwear is a full, flowing hakama or robe skirt: no leggings
     if (L.has('k' + s)) { const e = cutEnd(reg); if (e) { seg(h, e, 4.5 + w, 4 + w, P2, far); stump(c, e, 2.6); } return; }
-    seg(h, K, 4.6 + w, 4.8 + w, P2, far);
+    if (f.legs() < 2 || L.has('k' + s) || L.has('f' + s)) seg(h, K, 4.6 + w, 4.8 + w, P2, far);   // normally the skirt hides the legs completely
     if (L.has('f' + s)) { const e = cutEnd(reg); if (e) { seg(K, e, 3.4 + w, 2.6, P2, far); stump(c, e, 2.2); } return; }
     // below the knee the skirt (drawn later) hides the leg completely; only the feet show
     const fx = Math.round(F.x), fy = Math.round(F.y);   // tabi + waraji
@@ -2532,9 +2532,12 @@ function paint(c, f, look, wind) {
   leg('F', false);
   if (f.legs() > 0 && !L.has('kF') && !L.has('kB') && !L.has('fF') && !L.has('fB')) {   // the hakama is a long A-line dress from the waist to the ground; the legs are hidden under it
     const fx = [J.fF.x, J.fB.x], kx = [J.kF.x, J.kB.x], pad = 4.2 + w * 0.5, x0 = Math.min(...fx) - pad, x1 = Math.max(...fx) + pad, hy = Math.min(GROUND - 0.5, Math.max(J.fF.y, J.fB.y) + 1), wt = 5.2 + w, mid = (x0 + x1) / 2, top = h.y - 3;
-    const ky = (J.kF.y + J.kB.y) / 2, t0 = clamp((ky - top) / (hy - top), 0, 1), lineL = lerp(h.x - wt, x0, t0), lineR = lerp(h.x + wt, x1, t0), kl = lerp(lineL, Math.min(...kx) - 3.5, 0.55), kr = lerp(lineR, Math.max(...kx) + 3.5, 0.55);   // straight A-line, only leaning out towards the knees       // the skirt always covers hip, both knees and both feet: no gaps between the legs
-    poly(c, [[h.x - wt, top], [h.x + wt, top], [Math.max(kr, lineR), ky], [x1, hy], [mid, hy + 0.5], [x0, hy], [Math.min(kl, lineL), ky]], P2[1]);
+    const sw3 = Math.sin(t * 2.6) * 0.7 + wind * 0.6 + f.vx * 0.012, ky = (J.kF.y + J.kB.y) / 2, t0 = clamp((ky - top) / (hy - top), 0, 1), lineL = lerp(h.x - wt, x0, t0), lineR = lerp(h.x + wt, x1, t0), kl = lerp(lineL, Math.min(...kx) - 3.5, 0.55), kr = lerp(lineR, Math.max(...kx) + 3.5, 0.55);   // straight A-line, only leaning out towards the knees       // the skirt always covers hip, both knees and both feet: no gaps between the legs
+    poly(c, [[h.x - wt, top], [h.x + wt, top], [lineR + 0.8, ky], [x1 + sw3, hy], [mid, hy + 0.5], [x0 - sw3, hy], [lineL - 0.8, ky]], P2[1]);
     for (let i = 1; i < 6; i++) { const u = i / 6, xt = lerp(h.x - wt, h.x + wt, u), xb = lerp(x0, x1, u); cap(c, xt, top + 1, xb, hy - 0.5, 0.3, i % 2 ? P2[0] : P2[2]); }   // pleats
+    { const m2 = tones(main), kb = top + (hy - top) * 0.46, kw = wt + 2.6;      // the kimono skirt: a layered robe lapping over the hakama, open at the front
+      poly(c, [[h.x - wt - 0.5, top], [h.x + wt + 0.5, top], [h.x + kw + sw3 * 0.5, kb], [h.x - kw + sw3 * 0.5, kb]], m2[1]);
+      cap(c, h.x + face * 1.5, top, h.x + face * (3.2) + sw3 * 0.5, kb, 0.5, m2[0]); cap(c, h.x - wt - 0.5, top, h.x - kw + sw3 * 0.5, kb, 0.4, m2[0]); cap(c, h.x - kw + sw3 * 0.5, kb, h.x + kw + sw3 * 0.5, kb, 0.5, m2[2]); }
     cap(c, x0 + 0.5, hy - 0.4, x1 - 0.5, hy - 0.4, 0.5, Ct[1]);                                                                                            // hem band
     for (const F2 of [J.fF, J.fB]) rect(c, Math.round(F2.x + face * 1), hy - 0.5, 3, 1.5, '#57524a');                                                       // tabi tips under the hem
   }
