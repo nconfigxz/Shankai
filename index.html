@@ -1340,7 +1340,7 @@ class AI {
 // ── pixel.js
 // Hard-edged raster primitives so the world stays true pixel art.
 // ── art.js: hi-res (RS×) Japanese pixel-art texturing for world & bodies only (skill FX untouched)
-const RS = 2;
+const RS = 2, FR = 1;      // FR: fighters are painted at chunky 1x pixels (the world stays hi-res)
 function hiCall(c, fn) { const q = c.hd; c.scale(1 / q, 1 / q); fn(q); c.scale(q, q); }
 function cap(c, x0, y0, x1, y1, r0, col, r1 = r0) {
   if (!c.local) { const R = Math.max(r0, r1); if (Math.max(x0, x1) < -R - 1 || Math.min(x0, x1) > W + R + 1 || Math.max(y0, y1) < -R - 1 || Math.min(y0, y1) > H + R + 1) return; }
@@ -1472,8 +1472,8 @@ function shadeLayer(l, e, layer, edge, ax, ay) {
   if (!weave) { weave = document.createElement('canvas'); weave.width = weave.height = 16; const w = weave.getContext('2d'); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const v = hash(x, y); w.fillStyle = (x + 2 * y) % 4 === 0 ? 'rgba(8,4,16,.16)' : (2 * x + y) % 7 === 0 ? 'rgba(255,240,220,.1)' : v > 0.85 ? 'rgba(0,0,0,.1)' : 'rgba(0,0,0,0)'; w.fillRect(x, y, 1, 1); } }
   l.save(); l.setTransform(1, 0, 0, 1, 0, 0);
   l.globalCompositeOperation = 'source-atop';
-  const ox = ((Math.round(ax * RS) % 16) + 16) % 16, oy = ((Math.round(ay * RS) % 16) + 16) % 16;
-  for (const [dx, dy, col] of [[2, 2, 'rgba(196,206,224,.42)'], [-2, -2, 'rgba(0,0,0,.4)']]) {
+  const ox = ((Math.round(ax * FR) % 16) + 16) % 16, oy = ((Math.round(ay * FR) % 16) + 16) % 16;
+  for (const [dx, dy, col] of [[1, 1, 'rgba(196,206,224,.34)'], [-1, -1, 'rgba(0,0,0,.34)']]) {
     e.save(); e.setTransform(1, 0, 0, 1, 0, 0); e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, edge.width, edge.height); e.drawImage(layer, 0, 0);
     e.globalCompositeOperation = 'destination-out'; e.drawImage(layer, dx, dy); e.globalCompositeOperation = 'source-in'; e.fillStyle = col; e.fillRect(0, 0, edge.width, edge.height); e.restore();
     l.drawImage(edge, 0, 0);
@@ -2113,7 +2113,7 @@ function prop(c, k, x, s, col, night, r, e) {
 // ── render.js (full redesign: volumetric pseudo-3D bodies on the 2D canvas)
 // Every pixel is derived from live joints/game state: facing, crouch (left-stick
 // down), sword rest/activity, recoil, wind, wounds and blood all connect.
-const OUT = '#0d0b12', SKIN = ['#f0cba8', '#dfac80', '#bd8558', '#8a5a3a'], HAIR = ['#17141b', '#4a2e1e', '#77757a', '#d8d6d2', '#7a3420'], STEEL = ['#d5dde8', '#8e97a8', '#ffffff', '#9db6dc'];
+const OUT = '#171c2a', SKIN = ['#f0cba8', '#dfac80', '#bd8558', '#8a5a3a'], HAIR = ['#17141b', '#4a2e1e', '#77757a', '#d8d6d2', '#7a3420'], STEEL = ['#d5dde8', '#8e97a8', '#ffffff', '#9db6dc'];
 const cloths = new WeakMap(), trails = new WeakMap();
 function recordTrail(f) {
   if (f.sword.pose) { trails.delete(f); return; }   // no smear fan from the posed blade
@@ -2258,8 +2258,18 @@ function drawSword(c, s, look, blood, fc = 1, rest = 0) {
 
 let layer, edge, layerCtx, edgeCtx;
 const FCW = 224, FCH = 176; // fighter silhouette window: all paint output fits inside joints+sword bbox padded by 64
+// hard pixel edges (no anti-aliasing), a limited palette and a cool, slightly desaturated grade: the misty muted look of classic pixel duels
+function pixelGrade(l, cv) {
+  const id = l.getImageData(0, 0, cv.width, cv.height), d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 120) { d[i + 3] = 0; continue; } d[i + 3] = 255;
+    const lum = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    d[i] = (((lerp(d[i], lum, 0.24) * 0.96) | 0) >> 3 << 3) + 4; d[i + 1] = (((lerp(d[i + 1], lum, 0.24) * 0.99) | 0) >> 3 << 3) + 4; d[i + 2] = (((lerp(d[i + 2], lum, 0.24) * 1.05) | 0) >> 3 << 3) + 4;
+  }
+  l.putImageData(id, 0, 0);
+}
 function drawFighter(c, f, look, wind, bare) {
-  if (!layer) { layer = Object.assign(document.createElement('canvas'), { width: FCW * RS, height: FCH * RS }); edge = Object.assign(document.createElement('canvas'), { width: FCW * RS, height: FCH * RS }); layerCtx = layer.getContext('2d'); edgeCtx = edge.getContext('2d'); layerCtx.setTransform(RS, 0, 0, RS, 0, 0); edgeCtx.setTransform(RS, 0, 0, RS, 0, 0); layerCtx.hd = RS; }
+  if (!layer) { layer = Object.assign(document.createElement('canvas'), { width: FCW * FR, height: FCH * FR }); edge = Object.assign(document.createElement('canvas'), { width: FCW * FR, height: FCH * FR }); layerCtx = layer.getContext('2d', { willReadFrequently: true }); edgeCtx = edge.getContext('2d'); layerCtx.setTransform(FR, 0, 0, FR, 0, 0); edgeCtx.setTransform(FR, 0, 0, FR, 0, 0); layerCtx.hd = FR; }
   const J = f.joints, h = J.hip;
   const trail = trails.get(f);
   if (trail && !bare) for (let i = 1; i < trail.length; i++) { const a = trail[i - 1], b = trail[i]; if (a && b) poly(c, [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]], `rgba(215,232,255,${(i / trail.length * 0.38).toFixed(2)})`); }
@@ -2277,9 +2287,10 @@ function drawFighter(c, f, look, wind, bare) {
     var ox = clamp(Math.floor(minX) - 64, 0, W - FCW), oy = clamp(Math.floor(minY) - 64, 0, H - FCH); const v = !bare && Sk.view && Sk.view.sw ? Sk.view : null; if (v && (maxX + 80 < v.sx || minX - 80 > v.sx + v.sw || maxY + 80 < v.sy || minY - 80 > v.sy + v.sh)) return; }
   l.clearRect(0, 0, FCW, FCH); l.save(); l.translate(-ox, -oy); paint(l, f, look, wind); l.restore();
   shadeLayer(l, e, layer, edge, h.x - ox, h.y - oy);
+  pixelGrade(l, layer);
   e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, FCW, FCH); e.drawImage(layer, 0, 0, FCW, FCH);
   e.globalCompositeOperation = 'source-in'; e.fillStyle = OUT; e.fillRect(0, 0, FCW, FCH);
-  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, ox + x / RS, oy + y / RS, FCW, FCH);
+  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, ox + x / FR, oy + y / FR, FCW, FCH);
   c.drawImage(layer, ox, oy, FCW, FCH);
   if (!bare) drawSmear(c, f);
 }
