@@ -1286,6 +1286,11 @@ class AI {
       }
     }
 
+    // a cut plays one long animation: stay out of new plans until it ends, then rest before the next (never chain-spam)
+    { const sl = self.sword.slash;
+      if (sl) { this.wait = 9; this.plan = null; this.slSeen = true; this.slT = sl.t; if (sl.phase !== 'recover' && sl.phase !== 'hold' && dist > 40 && dist < 120 && !act) { mx = dir * 0.7; } }
+      else if (this.slSeen) { this.slSeen = false; this.fired = false; const nx = this.combo; this.combo = null;
+        if (nx && dist < 70 && R() < 0.5 + 0.3 * P.aggr) { this.wait = 0; this.start(nx, null); } else this.wait = (0.55 + R() * (1.1 - P.aggr)) * (1.35 - 0.5 * k) + P.patience * 0.3 + (this.slT < 0.95 ? 0.5 + R() * 0.7 : 0); } }   // a clashed or broken cut earns a longer reset
     // execute stick path like a thumb would: continuous arcs, imperfect
     let gx = 0, gy = 0, rate = 1;
     if (this.plan) {
@@ -1305,12 +1310,10 @@ class AI {
       if (u >= 1) {
         pl.i++; pl.t = 0; pl.fx = gx; pl.fy = gy;
         if (pl.then === 'feint' && pl.i === 1) { this.start(pl.kind === 'high' ? 'low' : 'high', null); this.plan.fx = gx; this.plan.fy = gy; }
-        else if (pl.i === 1) this.pendingSlash = { high: 'down', low: 'up', mid: 'down', diag: 'down', thrust: 'right' }[pl.kind] || 'down'; /* bot slash */
+        else if (pl.i === 1) { if (!self.sword.slash && self.canFight() && dist < 68) { this.pendingSlash = { high: 'down', low: 'up', mid: 'right', diag: 'down', thrust: 'right' }[pl.kind] || 'down'; this.fired = true; } else { this.plan = null; this.dashAtk = false; this.wait = 0.25 + R() * 0.3; } }   // a cut is one full animation: only fired from reach, never while another plays
         else if (pl.i >= pl.keys.length) {
-          const next = pl.then === 'combo' ? (gy > 0 ? 'low' : 'high') : null;
+          this.combo = pl.then === 'combo' ? (gy > 0 ? 'low' : 'high') : null;
           this.plan = null; this.dashAtk = false;
-          if (next && dist < 75) this.start(next, null);
-          else this.wait = (0.35 + R() * (1.1 - P.aggr)) * (1.35 - 0.5 * k) + P.patience * 0.3;
         }
       }
     } else if (cr && cr.stick) {                   // steady guard chosen against the real cut geometry
@@ -2192,6 +2195,7 @@ function drawSaya(c, look, a, ang, len, fc) {
   run(r + 0.35, '#0c080a'); run(r, col); run(0.4, mx(col, '#ffffff', 0.3), -es * r * 0.5);
   band(0.03, trim, 0.9);                                                          // koiguchi (mouth)
   line(0.92, 1, r + 0.15, trim);                                                  // kojiri (tip cap)
+  if (bd[6].tip === 'blunt') line(0.97, 1, r + 0.5, trim); else if (bd[6].tip === 'kog') line(0.86, 1, r + 0.1, mx(trim, '#ffffff', 0.25));      // squarer end for blunt blades, a second cap band for double-edged ones
   if (kind === 1) { band(0.35, trim); band(0.65, trim); }
   else if (kind === 2) for (let u = 0.14; u < 0.34; u += 0.06) band(u, '#a8323c', 0.5);       // sageo cord wrap
   else if (kind === 3) line(0.72, 1, r + 0.2, '#b8913a');
