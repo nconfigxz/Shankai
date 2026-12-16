@@ -3748,7 +3748,7 @@ const Sk = {
     if (!this.s.length) return; const g = input.layout, st = this.s[0], u = this.ui, R = g.R, r = R.r, s = Math.max(2, Math.round(3 * dpr));
     this.vignette();
     if (this.flashT > 0) { vx.fillStyle = `rgba(255,255,255,${(0.55 * this.flashT / 0.07).toFixed(2)})`; vx.fillRect(0, 0, W0, H0); }
-    if (!this.cut && match.fighters[0].alive) for (const [f, col, a0] of [[!TUT || TUT.bars === 'fin' ? st.fin / SK.finMax : 0, SCOL.fin, 2.35], [!TUT || TUT.bars === 'ult' ? st.ult / SK.ultMax : 0, SCOL.ult, 0.35]]) if (f > 0.02) { vx.globalAlpha = 0.85 * (f >= 1 ? 0.6 + 0.4 * Math.sin(clock * 10) : 1); this.arc(R.x, R.y, r * 1.16, a0, a0 + 0.75 * f, s, col); vx.globalAlpha = 1; }
+    if (!this.cut && match.fighters[0].alive) for (const [f, col, id] of [[!TUT || TUT.bars === 'fin' ? st.fin / SK.finMax : 0, SCOL.fin, 'fin'], [!TUT || TUT.bars === 'ult' ? st.ult / SK.ultMax : 0, SCOL.ult, 'ult']]) if (f > 0.02) { const a0 = this.ui.rot + this.slotAng(id) - 0.4; vx.globalAlpha = 0.85 * (f >= 1 ? 0.6 + 0.4 * Math.sin(clock * 10) : 1); this.arc(R.x, R.y, r * 1.16, a0, a0 + 0.8 * f, s, col); vx.globalAlpha = 1; }
     if (u.a > 0.02 && !this.cut) for (const id of this.avail(0)) {            // slot ring: hidden slots are simply not drawn
       const a = u.rot + this.slotAng(id), sel = st.sel === id, p = id === 'chg' ? clamp(st.chg / SK.chgMax, 0, 1) : sel ? clamp(st.hold / this.need(0, id), 0, 1) : 0, half = 0.46, rr = r * SK.ringR, col = SCOL[id];
       vx.globalAlpha = u.a * (sel ? 0.9 : 0.5); this.arc(R.x, R.y, rr, a - half, a + half, s, '#e9e2d0'); this.arc(R.x, R.y, rr - s, a - half, a + half, s, '#e9e2d0');
@@ -3897,9 +3897,17 @@ function present() {
     let sh = H / zoom, sw = sh * W0 / H0; if (sw > W) { sw = W; sh = sw * H0 / W0; }
     sw = Math.max(sw, Math.min(W, gap + 140)); sh = Math.min(H, sw * H0 / W0);
     { const lo = Math.min(P.joints.hip.x, E.joints.hip.x), hi = Math.max(P.joints.hip.x, E.joints.hip.x), need = hi - lo + 150; if (need > sw) { sw = Math.min(W, need); sh = Math.min(H, sw * H0 / W0); if (sw >= W) { sw = W; sh = Math.min(H, sw * H0 / W0); } } }
-    const sx = clamp(focus - sw / 2, 0, W - sw), sy = clamp(GROUND - sh * 0.74, 0, H - sh), ph = Math.min(H0, sh * W0 / sw), oy = (H0 - ph) * 0.35;
+    const PAD = 56, sx = clamp(focus - sw / 2, -PAD, W - sw + PAD), sy = clamp(GROUND - sh * 0.74, 0, H - sh), ph = Math.min(H0, sh * W0 / sw), oy = (H0 - ph) * 0.35;
     Sk.view = { sx, sy, kx: W0 / sw, ky: ph / sh, ox: 0, oy, sw, sh };
-    vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); vx.drawImage(world, sx * RS, sy * RS, sw * RS, sh * RS, 0, oy, W0, ph);
+    vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0);
+    { // the camera may pan a little past the arena so a fighter at the edge is never stuck under a joystick; the edge column is stretched over the overscan
+      const x0 = Math.max(sx, 0), x1 = Math.min(sx + sw, W), kx = W0 / sw, dx = (x0 - sx) * kx, dw = (x1 - x0) * kx;
+      vx.drawImage(world, x0 * RS, sy * RS, (x1 - x0) * RS, sh * RS, dx, oy, dw + 0.5, ph);
+      if (sx < 0) vx.drawImage(world, 0, sy * RS, 1, sh * RS, 0, oy, dx + 1, ph);
+      if (sx + sw > W) vx.drawImage(world, W * RS - 1, sy * RS, 1, sh * RS, dx + dw - 0.5, oy, W0 - dx - dw + 1, ph);
+      const fade = (xa, xb) => { const g = vx.createLinearGradient(xa, 0, xb, 0); g.addColorStop(0, 'rgba(5,4,10,0.55)'); g.addColorStop(1, 'rgba(5,4,10,1)'); vx.fillStyle = g; vx.fillRect(Math.min(xa, xb), oy, Math.abs(xb - xa), ph); };
+      if (sx < 0) fade(dx, 0); if (sx + sw > W) fade(dx + dw, W0);   // overscan melts into the dark
+    }
   } else { vx.fillStyle = '#05040a'; vx.fillRect(0, 0, W0, H0); Sk.view = { sx: 0, sy: 0, kx: k, ky: k, ox: (W0 - dw) / 2, oy: (H0 - dh) / 2, sw: W, sh: H }; vx.drawImage(world, (W0 - dw) / 2 | 0, (H0 - dh) / 2 | 0, dw, dh); }
   drawUI();
 }
