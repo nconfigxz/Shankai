@@ -1468,19 +1468,6 @@ function stump(c, p, r) {      // a clean wet cut, flush with the limb: dark rim
   rect(c, x - r * 0.35, y - r * 0.35, 0.5, 0.5, '#e0343f'); rect(c, x, y + r * 0.6, 0.5, r, '#7c0b14');
 }
 
-let weave;
-function shadeLayer(l, e, layer, edge, ax, ay) {
-  if (!weave) { weave = document.createElement('canvas'); weave.width = weave.height = 16; const w = weave.getContext('2d'); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const v = hash(x, y); w.fillStyle = (x + 2 * y) % 4 === 0 ? 'rgba(8,4,16,.16)' : (2 * x + y) % 7 === 0 ? 'rgba(255,240,220,.1)' : v > 0.85 ? 'rgba(0,0,0,.1)' : 'rgba(0,0,0,0)'; w.fillRect(x, y, 1, 1); } }
-  l.save(); l.setTransform(1, 0, 0, 1, 0, 0);
-  l.globalCompositeOperation = 'source-atop';
-  const ox = ((Math.round(ax * FR) % 16) + 16) % 16, oy = ((Math.round(ay * FR) % 16) + 16) % 16;
-  for (const [dx, dy, col] of [[1, 1, 'rgba(196,206,224,.34)'], [-1, -1, 'rgba(0,0,0,.34)']]) {
-    e.save(); e.setTransform(1, 0, 0, 1, 0, 0); e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, edge.width, edge.height); e.drawImage(layer, 0, 0);
-    e.globalCompositeOperation = 'destination-out'; e.drawImage(layer, dx, dy); e.globalCompositeOperation = 'source-in'; e.fillStyle = col; e.fillRect(0, 0, edge.width, edge.height); e.restore();
-    l.drawImage(edge, 0, 0);
-  }
-  l.restore();
-}
 
 // fine face / garment work, visible at hi-res
 function faceDetail(c, x, y, rx, ry, face, skin, hair, eyeY, chinY, closed, lookUp) {
@@ -2262,14 +2249,21 @@ function drawSword(c, s, look, blood, fc = 1, rest = 0) {
 let layer, edge, layerCtx, edgeCtx;
 const FCW = 224, FCH = 176; // fighter silhouette window: all paint output fits inside joints+sword bbox padded by 64
 // hard pixel edges (no anti-aliasing), a limited palette and a cool, slightly desaturated grade: the misty muted look of classic pixel duels
-function pixelGrade(l, cv) {
-  const id = l.getImageData(0, 0, cv.width, cv.height), d = id.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] < 120) { d[i + 3] = 0; continue; } d[i + 3] = 255;
-    const lum = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
-    d[i] = (((lerp(d[i], lum, 0.24) * 0.96) | 0) >> 3 << 3) + 4; d[i + 1] = (((lerp(d[i + 1], lum, 0.24) * 0.99) | 0) >> 3 << 3) + 4; d[i + 2] = (((lerp(d[i + 2], lum, 0.24) * 1.05) | 0) >> 3 << 3) + 4;
+// one pass over the fighter pixels: inner edge shading (light lower-right, dark upper-left) + hard alpha + posterise + cool grade
+function gradeLayer(l, rx, ry, rw, rh) {
+  const id = l.getImageData(rx, ry, rw, rh), d = id.data, n = rw * rh, al = new Uint8Array(n);
+  for (let i = 0; i < n; i++) al[i] = d[i * 4 + 3];
+  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+    const p = y * rw + x, a = al[p]; if (a === 0) continue; const q = p * 4;
+    let r = d[q], g = d[q + 1], b = d[q + 2];
+    const ae = a / 255, s1 = 0.34 * ae * (1 - (x > 0 && y > 0 ? al[p - rw - 1] : 0) / 255), s2 = 0.34 * ae * (1 - (x < rw - 1 && y < rh - 1 ? al[p + rw + 1] : 0) / 255);
+    r = r * (1 - s1) + 196 * s1; g = g * (1 - s1) + 206 * s1; b = b * (1 - s1) + 224 * s1;
+    r *= 1 - s2; g *= 1 - s2; b *= 1 - s2;
+    if (a < 120) { d[q + 3] = 0; continue; } d[q + 3] = 255;
+    const lum = r * 0.3 + g * 0.59 + b * 0.11;
+    d[q] = (((lerp(r, lum, 0.24) * 0.96) | 0) >> 3 << 3) + 4; d[q + 1] = (((lerp(g, lum, 0.24) * 0.99) | 0) >> 3 << 3) + 4; d[q + 2] = (((lerp(b, lum, 0.24) * 1.05) | 0) >> 3 << 3) + 4;
   }
-  l.putImageData(id, 0, 0);
+  l.putImageData(id, rx, ry);
 }
 function drawFighter(c, f, look, wind, bare) {
   if (!layer) { layer = Object.assign(document.createElement('canvas'), { width: FCW * FR, height: FCH * FR }); edge = Object.assign(document.createElement('canvas'), { width: FCW * FR, height: FCH * FR }); layerCtx = layer.getContext('2d', { willReadFrequently: true }); edgeCtx = edge.getContext('2d'); layerCtx.setTransform(FR, 0, 0, FR, 0, 0); edgeCtx.setTransform(FR, 0, 0, FR, 0, 0); layerCtx.hd = FR; }
@@ -2289,12 +2283,14 @@ function drawFighter(c, f, look, wind, bare) {
     const sw = f.sword; if (sw) { minX = Math.min(minX, sw.hx, sw.bx, sw.tx); maxX = Math.max(maxX, sw.hx, sw.bx, sw.tx); minY = Math.min(minY, sw.hy, sw.by, sw.ty); maxY = Math.max(maxY, sw.hy, sw.by, sw.ty); }
     var ox = clamp(Math.floor(minX) - 64, 0, W - FCW), oy = clamp(Math.floor(minY) - 64, 0, H - FCH); const v = !bare && Sk.view && Sk.view.sw ? Sk.view : null; if (v && (maxX + 80 < v.sx || minX - 80 > v.sx + v.sw || maxY + 80 < v.sy || minY - 80 > v.sy + v.sh)) return; }
   l.clearRect(0, 0, FCW, FCH); l.save(); l.translate(-ox, -oy); paint(l, f, look, wind); l.restore();
-  shadeLayer(l, e, layer, edge, h.x - ox, h.y - oy);
-  pixelGrade(l, layer);
-  e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, FCW, FCH); e.drawImage(layer, 0, 0, FCW, FCH);
-  e.globalCompositeOperation = 'source-in'; e.fillStyle = OUT; e.fillRect(0, 0, FCW, FCH);
-  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, ox + x / FR, oy + y / FR, FCW, FCH);
-  c.drawImage(layer, ox, oy, FCW, FCH);
+  const rx = clamp(Math.floor(minX) - ox - 44, 0, FCW), ry = clamp(Math.floor(minY) - oy - 56, 0, FCH), rw = clamp(Math.ceil(maxX) - ox + 44, 0, FCW) - rx, rh = clamp(Math.ceil(maxY) - oy + 14, 0, FCH) - ry;
+  if (rw > 0 && rh > 0) {
+    gradeLayer(l, rx, ry, rw, rh);
+    e.globalCompositeOperation = 'source-over'; e.clearRect(rx, ry, rw, rh); e.drawImage(layer, rx, ry, rw, rh, rx, ry, rw, rh);
+    e.globalCompositeOperation = 'source-in'; e.fillStyle = OUT; e.fillRect(rx, ry, rw, rh);
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, rx, ry, rw, rh, ox + rx + x / FR, oy + ry + y / FR, rw, rh);
+    c.drawImage(layer, rx, ry, rw, rh, ox + rx, oy + ry, rw, rh);
+  }
   if (!bare) drawSmear(c, f);
 }
 // ── slice.js: severed pieces are cut out of the fighter's own rendered pixels
