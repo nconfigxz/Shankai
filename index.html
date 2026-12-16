@@ -2445,12 +2445,20 @@ function headArt(c, f, look, wind) {
   c.local = false; c.restore();
 }
 // woven-cloth texture: top-to-bottom shading, a fine checker weave and a few slub threads, clipped to the garment
+const CLOTH_PAT = {};
+function clothPat(c, id) {   // 4x4 weave tile (same pixels as the old per-pixel loop), built once per id
+  const k = id & 3; if (CLOTH_PAT[k]) return CLOTH_PAT[k];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 4; const g = cv.getContext('2d');
+  for (let y = 0; y < 4; y++) for (let x = (y & 1); x < 4; x += 2) { g.fillStyle = (x + y + id) & 2 ? 'rgba(255,255,255,0.075)' : 'rgba(0,0,0,0.11)'; g.fillRect(x, y, 1, 1); }
+  return CLOTH_PAT[k] = c.createPattern(cv, 'repeat');
+}
 function clothTex(c, pts, col, id = 0) {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   c.save(); c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.clip();
   const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(0,0,0,0.26)'); c.fillStyle = g; c.fillRect(x0, y0, x1 - x0, y1 - y0);
-  for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0) + (y & 1); x < x1; x += 2) { c.fillStyle = (x + y + id) & 2 ? 'rgba(255,255,255,0.075)' : 'rgba(0,0,0,0.11)'; c.fillRect(x, y, 1, 1); }
-  for (let i = 0; i < Math.ceil((x1 - x0) / 3); i++) { const x = x0 + hash(i, id) * (x1 - x0), y = y0 + hash(i, id + 5) * (y1 - y0); c.fillStyle = 'rgba(255,255,255,0.16)'; c.fillRect(Math.floor(x), Math.floor(y), 1, 2 + (i % 3)); }
+  c.fillStyle = clothPat(c, id); c.fillRect(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, Math.ceil(y1 - y0) + 1);
+  c.fillStyle = 'rgba(255,255,255,0.16)';
+  for (let i = 0; i < Math.ceil((x1 - x0) / 3); i++) { const x = x0 + hash(i, id) * (x1 - x0), y = y0 + hash(i, id + 5) * (y1 - y0); c.fillRect(Math.floor(x), Math.floor(y), 1, 2 + (i % 3)); }
   c.restore();
 }
 function paint(c, f, look, wind) {
@@ -2468,17 +2476,7 @@ function paint(c, f, look, wind) {
     cap(c, a.x, a.y, a.x, a.y, r0, col); cap(c, b.x, b.y, b.x, b.y, r1, col);
     if (!far) { cap(c, a.x - nx * r0 * 0.55, a.y - ny * r0 * 0.55, b.x - nx * r1 * 0.55, b.y - ny * r1 * 0.55, r0 * 0.35, T[0], r1 * 0.35); cap(c, a.x + nx * (r0 - 0.7), a.y + ny * (r0 - 0.7), b.x + nx * (r1 - 0.7), b.y + ny * (r1 - 0.7), 0.5, T[2]); }
   };
-  const leg = (s, far) => {
-    if (f.legs() > 0) return;   // the dress covers every leg, a cut one included; bare legs only when both are gone
-    const K = J['k' + s], F = J['f' + s], reg = s === 'F' ? 'legR' : 'legL', hak = true, sc = [1.15, 0.95, 0.85, 1.0][look.lower] || 1;   // every legwear is a full, flowing hakama or robe skirt: no leggings
-    if (L.has('k' + s)) { const e = cutEnd(reg); if (e) { seg(h, e, 4.5 + w, 4 + w, P2, far); stump(c, e, 2.6); } return; }
-    if (f.legs() < 2 || L.has('k' + s) || L.has('f' + s)) seg(h, K, 4.6 + w, 4.8 + w, P2, far);   // normally the skirt hides the legs completely
-    if (L.has('f' + s)) { const e = cutEnd(reg); if (e) { seg(K, e, 3.4 + w, 2.6, P2, far); stump(c, e, 2.2); } return; }
-    // below the knee the skirt (drawn later) hides the leg completely; only the feet show
-    if (f.legs() < 2) { const fx = Math.round(F.x), fy = Math.round(F.y);   // feet show only if the dress is gone (a cut leg)
-    poly(c, [[fx - face * 2, fy - 3], [fx + face, fy - 3], [fx + face * 5, fy], [fx - face * 2, fy]], far ? '#3a362f' : '#57524a');
-    cap(c, fx - face * 2, fy, fx + face * 5, fy, 0.5, '#6a4e2c'); cap(c, fx + face, fy - 2, fx + face * 3, fy - 1, 0.5, '#6a4e2c'); }
-  };
+  const leg = () => {};   // legs are never drawn bare: the hakama (below) covers them, cut ones end in a cloth hem with a flesh edge
   const arm = (s, far) => {
     const E = J['e' + s], H1 = J['h' + s], reg = s === 'F' ? 'armR' : 'armL', hand = s === 'F' ? 'handR' : 'handL', bare = look.outfit === 5;
     const sh = lP(n, h, 0.12), T = bare ? S : M;
@@ -2547,7 +2545,7 @@ function paint(c, f, look, wind) {
   if (gSode && !lost) { const Ar = tones('#34363d'), n2 = gSode === 2 ? 3 : 2; for (let i = 0; i < n2; i++) { const u = 0.08 + i * 0.13, r = 7.5 + gSode + i * 1.2; shape([[u, -r], [u, -1], [u + 0.12, -1], [u + 0.12, -r - 0.6]], Ar[1]); const p = TP(u, -r), q = TP(u, -1); cap(c, p[0], p[1], q[0], q[1], 0.35, Ar[2]); const a = TP(u + 0.11, -r), b2 = TP(u + 0.11, -1); cap(c, a[0], a[1], b2[0], b2[1], 0.25, '#6e1219'); } }
   if (gFur && !lost) for (let i = 0; i < 16; i++) { const u = 0.03 + (i % 4) * 0.035, k = -10 + i * 0.9, p = TP(u, k), col = ['#2a211a', '#41352a', '#56483a'][i % 3]; cap(c, p[0], p[1], p[0] - face * 1.5, p[1] + 3 + (i * 7) % 4, 1.6, col, 0.3); }
   leg('F', false);
-  if (f.legs() > 0) {   // the hakama is a long A-line dress from the waist to the ground; the legs are hidden under it
+  {   // the hakama is a long A-line dress from the waist to the ground; the legs are hidden under it
     const fe = s => { const lost = L.has('k' + s) || L.has('f' + s), e = lost ? cutEnd(s === 'F' ? 'legR' : 'legL') : null; return e ? { x: e.x, y: e.y + 1.5, cut: true } : { x: J['f' + s].x, y: J['f' + s].y, cut: false }; }, eF = fe('F'), eB = fe('B'), fx = [eF.x, eB.x], kx = [J.kF.x, J.kB.x], wt = 5.2 + w, pad = 4.2 + w * 0.5, hy = GROUND + 2.5, x0 = Math.min(Math.min(...fx) - pad, h.x - wt - 3.5), x1 = Math.max(Math.max(...fx) + pad, h.x + wt + 3.5), mid = (x0 + x1) / 2, top = h.y - 3;
     const WB = TP(0.96, -wa - 1), WF = TP(0.96, wa + 1), lean = tLean * face, sw3 = Math.sin(t * 2.6) * 0.7 + wind * 0.6 + f.vx * 0.012 + lean * 0.08 * face, ky = (J.kF.y + J.kB.y) / 2, t0 = clamp((ky - top) / (hy - top), 0, 1), lineL = lerp(h.x - wt, x0, t0), lineR = lerp(h.x + wt, x1, t0), kl = lerp(lineL, Math.min(...kx) - 3.5, 0.55), kr = lerp(lineR, Math.max(...kx) + 3.5, 0.55);   // straight A-line, only leaning out towards the knees       // the skirt always covers hip, both knees and both feet: no gaps between the legs
     const fR = eF.x >= eB.x ? eF : eB, fL = fR === eF ? eB : eF, lR = clamp(GROUND - fR.y + (fR.cut ? 2.5 : 0), 0, fR.cut ? 40 : 9) * (fR.cut ? 1 : 0.85), lL = clamp(GROUND - fL.y + (fL.cut ? 2.5 : 0), 0, fL.cut ? 40 : 9) * (fL.cut ? 1 : 0.85);   // a lifted foot lifts its side of the hem: walking moves the cloth
@@ -2591,7 +2589,14 @@ function spareSheath(c, a, b) {
 function debrisCloth(c, d, look) {
   const p = d.pts, T = tones(PALETTE[look.colorA][1]), C = tones(PALETTE[look.colorC][1]), P = tones(PALETTE[look.colorB][1]);
   const sleeve = (a, b, r) => { if (look.outfit === 5) return; limb3(c, a, b, 3.4, r, T[1]); cap(c, b.x, b.y, b.x, b.y + 2, r * 0.8, T[0]); };
-  if (d.kind === 'leg') { if (look.lower < 2 && p[1]) { limb3(c, p[0], p[1], 4.6, 5.2, P[1]); cap(c, p[0].x, p[0].y, p[1].x, p[1].y, 0.3, P[0]); } return; }
+  if (d.kind === 'leg') {   // a severed leg is a flared hakama tube with the same weave, never a bare legging
+    const e = p[p.length - 1], a0 = p[0]; if (!e || e === a0) return;
+    const dx = e.x - a0.x, dy = e.y - a0.y, l = hyp(dx, dy) || 1, nx = -dy / l, ny = dx / l, r0 = 4.6, r1 = 7;
+    const pts = [[a0.x + nx * r0, a0.y + ny * r0], [e.x + nx * r1, e.y + ny * r1], [e.x - nx * r1, e.y - ny * r1], [a0.x - nx * r0, a0.y - ny * r0]];
+    poly(c, pts, P[1]); clothTex(c, pts, P[1], 3);
+    for (const k of [-0.5, 0, 0.5]) cap(c, a0.x + nx * r0 * k, a0.y + ny * r0 * k, e.x + nx * r1 * k, e.y + ny * r1 * k, 0.3, k ? P[0] : P[2]);
+    cap(c, e.x + nx * r1, e.y + ny * r1, e.x - nx * r1, e.y - ny * r1, 0.5, C[1]); return;
+  }
   if (d.kind === 'arm') { if (p[1]) sleeve(p[0], p[1], 3.6); return; }
   if (d.kind !== 'tor') return;
   if (!d.head) { // shoulders and both sleeves
@@ -2624,7 +2629,7 @@ function drawDebris(c, d, look) {
       paintHead(c, f2, look);
       stump(c, nk, 1.8);
     }
-  } else for (let i = 1; i < p.length; i++) { const last = i === p.length - 1; limb3(c, p[i - 1], p[i], d.kind === 'leg' ? 4.4 : 3.2, d.kind === 'leg' ? 3 : 2, last && d.kind !== 'leg' ? tones(SKIN[look.skin])[1] : last && d.kind === 'leg' ? tones(PALETTE[look.inner][1])[1] : col, 0); if (last && d.kind === 'leg') { const F = p[i]; poly(c, [[Math.round(F.x) - 2, Math.round(F.y) - 3], [Math.round(F.x) + 1, Math.round(F.y) - 3], [Math.round(F.x) + 5, Math.round(F.y)], [Math.round(F.x) - 2, Math.round(F.y)]], '#57524a'); } }
+  } else if (d.kind !== 'leg') for (let i = 1; i < p.length; i++) { const last = i === p.length - 1; limb3(c, p[i - 1], p[i], d.kind === 'leg' ? 4.4 : 3.2, d.kind === 'leg' ? 3 : 2, last && d.kind !== 'leg' ? tones(SKIN[look.skin])[1] : last && d.kind === 'leg' ? tones(PALETTE[look.inner][1])[1] : col, 0); if (last && d.kind === 'leg') { const F = p[i]; poly(c, [[Math.round(F.x) - 2, Math.round(F.y) - 3], [Math.round(F.x) + 1, Math.round(F.y) - 3], [Math.round(F.x) + 5, Math.round(F.y)], [Math.round(F.x) - 2, Math.round(F.y)]], '#57524a'); } }
   debrisCloth(c, d, look);
   { const q = p[0], rest = Math.max(...p.map(z => z.y)) > GROUND - 5, pool = Math.min(1, (d.age || 0) / 3);
     if (rest) { const pc = p.reduce((a, z) => a + z.x, 0) / p.length; blob(c, pc, GROUND + 1, 3 + pool * 7, 1.2 + pool * 1.2, 'rgba(95,6,12,0.75)'); blob(c, pc, GROUND + 1, 2 + pool * 4, 0.8 + pool * 0.6, 'rgba(150,12,22,0.8)'); }
