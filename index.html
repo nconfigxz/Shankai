@@ -3842,7 +3842,7 @@ let rafId = 0, beat = 0, lastErr = '', uiDt = 0;
 function frame(now) {
   beat = performance.now(); rafId = requestAnimationFrame(frame); // schedule first: a render error in any look must never freeze the loop
   const dt = clamp((now - (last || now)) / 1000, 0, 0.2); last = now; uiDt = dt; clock += dt; fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
-  fms += (dt * 1000 - fms) * 0.04; if (clock - lastResT > 0.5) { if (fms > 21 && resScale > 0.6 && !Sk.cut && !Sk.zone) { resScale = Math.max(0.6, resScale - 0.1); lastResT = clock; resize(); } else if (fms < 12 && resScale < 1) { resScale = Math.min(1, resScale + 0.05); lastResT = clock; resize(); } }
+  fms += (dt * 1000 - fms) * 0.04; if (clock - lastResT > 0.5) { if (fms > 19 && resScale > 0.35) { resScale = Math.max(0.35, resScale - (fms > 30 ? 0.2 : 0.1)); lastResT = clock; resize(); } else if (fms < 12 && resScale < 1) { resScale = Math.min(1, resScale + 0.05); lastResT = clock; resize(); } }
   if (view.clientWidth * dpr !== W0 && Math.abs(view.clientWidth * dpr - W0) > 2) resize();
   if (screen === 'duel') {
     if (gore.stop > 0) gore.stop -= dt;                                  // impact pause
