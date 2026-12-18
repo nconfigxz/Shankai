@@ -1364,19 +1364,6 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v
 const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const hiCanvas = () => { const cv = document.createElement('canvas'); cv.width = W * RS; cv.height = H * RS; const g = cv.getContext('2d', { willReadFrequently: true }); g.setTransform(RS, 0, 0, RS, 0, 0); g.hd = RS; return [cv, g]; };
 
-// washi-grain + rim light for scenery
-function textureLayer(cv, g, grain, rim) {
-  const w = cv.width, h = cv.height, id = g.getImageData(0, 0, w, h), d = id.data, a = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; if (!a[i]) continue;
-    let k = (vnoise(x / 3, y / 2) - 0.5) * grain + (hash(x, y) - 0.5) * grain * 0.5;
-    if (y > 1 && x > 1 && (!a[i - 2 * w] || !a[i - 2])) k += rim; else if (y < h - 2 && x < w - 2 && (!a[i + 2 * w] || !a[i + 2])) k -= rim * 0.8;
-    for (let c = 0; c < 3; c++) d[i * 4 + c] += k;
-  }
-  g.putImageData(id, 0, 0);
-}
-
 function paintSky(g, e, r, top, mid, low) {
   const w = W * RS, h = GROUND * RS, night = e.time === 'night', id = g.createImageData(w, h), d = id.data;
   const stops = [rgbOf(mix(top, '#05060f', 0.3)), rgbOf(top), rgbOf(mid), rgbOf(low)];
@@ -1391,76 +1378,57 @@ function paintSky(g, e, r, top, mid, low) {
   }
   g.putImageData(id, 0, 0);
   if (night) for (let i = 0; i < 170; i++) { const x = r() * W, y = r() * 130; rect(g, x, y, 0.5, 0.5, `rgba(255,250,235,${(0.3 + r() * 0.6).toFixed(2)})`); if (i % 23 === 0) { rect(g, x - 1, y, 2.5, 0.5, 'rgba(255,250,235,.45)'); rect(g, x, y - 1, 0.5, 2.5, 'rgba(255,250,235,.45)'); } }
-  // kasumi: stylised drifting cloud bands of Japanese prints
-  const cl = mix(low, night ? '#59689a' : '#fff1dc', 0.45);
-  for (let i = 0; i < 7; i++) {
-    const cx = r() * W, cy = 25 + r() * 125, len = 45 + r() * 100;
-    g.globalAlpha = 0.14 + r() * 0.2;
-    for (let j = 0; j < 4; j++) { const l = len * (1 - Math.abs(j - 1.5) * 0.28), x = cx - l / 2 + (r() - 0.5) * 30; rect(g, x + 2, cy + j * 2.5, l - 4, 2.5, cl); rect(g, x, cy + j * 2.5 + 0.5, l, 1.5, cl); }
+}
+// ── scenery v2: every layer is baked ONCE per place; per frame there are only parallax blits, drifting clouds/mist and a few glints
+const fbm = (x, s) => vnoise(x, s) * 0.55 + vnoise(x * 2.1, s + 7) * 0.3 + vnoise(x * 4.3, s + 13) * 0.15;
+const cvs = () => { const cv = document.createElement('canvas'); cv.width = W * RS; cv.height = H * RS; const g = cv.getContext('2d'); g.setTransform(RS, 0, 0, RS, 0, 0); g.imageSmoothingEnabled = false; g.hd = RS; return [cv, g]; };
+function dither(c, y0, y1, col, aTop, aBot) {   // soft haze band (smooth gradient: no moire when scaled)
+  const [r, g, b] = rgbOf(col), gr = c.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, `rgba(${r},${g},${b},${aTop})`); gr.addColorStop(1, `rgba(${r},${g},${b},${aBot})`); c.fillStyle = gr; c.fillRect(0, y0, W, y1 - y0);
+}
+function ridge(c, base, amp, sc, off, col, rim, sharp, snow) {
+  const pts = [[0, H]], ys = [];
+  for (let x = 0; x <= W; x += 2) { let n = fbm(x / sc, off); if (sharp) n = 1 - Math.abs(n * 2 - 1) * 0.9; n = n * n * (1.3 - 0.3 * n); const y = base - amp * n; ys.push(y); pts.push([x, y]); }
+  pts.push([W, H]); poly(c, pts, col);
+  const dk = mix(col, '#000000', 0.32);
+  c.globalAlpha = 0.3; for (let i = 3; i < ys.length - 3; i += 2) if (ys[i + 3] > ys[i - 3] + 1) rect(c, i * 2, ys[i] + 2, 1.5, Math.min(70, (ys[i + 3] - ys[i - 3]) * 7 + 12), dk); c.globalAlpha = 1;
+  for (let i = 0; i < ys.length; i++) { rect(c, i * 2, ys[i], 2, 1, rim); if (snow && ys[i] < base - amp * 0.62) rect(c, i * 2, ys[i], 2, 3 + (base - amp * 0.62 - ys[i]) * 0.25, snow); }
+  return ys;
+}
+function pines(c, base, n, h0, h1, col, hi, r) {
+  for (let i = 0; i < n; i++) {
+    const x = r() * W, h = h0 + r() * (h1 - h0), w = h * 0.34, y = base + r() * 5;
+    for (let t = 0; t < 4; t++) { const ty = y - h * (0.18 + t * 0.2), tw = w * (1 - t * 0.2); poly(c, [[x - tw, ty + h * 0.2], [x, ty - h * 0.2], [x + tw, ty + h * 0.2]], col); rect(c, x - 0.5, ty - h * 0.2, tw * 0.7, 1, hi); }
+    rect(c, x - 1, y - h * 0.18, 2, h * 0.2, mix(col, '#000000', 0.3));
   }
-  g.globalAlpha = 1;
 }
-
-function mountain(g, e, base, amp, col, sharp, haze, snow) {
-  const n = sharp ? 6 : 10, pts = [];
-  for (let x = 0; x <= W; x += 0.5) {
-    const f = x / W * n, i = Math.min(n - 1, f | 0); let u = f - i; u = sharp ? u : u * u * (3 - 2 * u);
-    let y = base - lerp(e.far[i], e.far[i + 1], u) * amp - (sharp && i % 2 ? Math.sin(u * Math.PI) * amp * 0.35 : 0);
-    y += (vnoise(x / 14 + base, 1.5) - 0.5) * (sharp ? 14 : 8) + (vnoise(x / 3 + base, 4.5) - 0.5) * 3;
-    pts.push([x, y]);
-    const h = GROUND - y; rect(g, x, y, 0.5, h, col);
-    rect(g, x, y, 0.5, 1, mix(col, haze, 0.55));
-    const gully = vnoise((x + (GROUND - y) * 0.4) / 7, base / 9);
-    if (gully > 0.56) rect(g, x, y + 2, 0.5, 8 + gully * 22, mix(col, '#05070f', 0.16));
-    else if (gully < 0.34) rect(g, x, y + 1, 0.5, 5 + gully * 24, mix(col, haze, 0.14));
-    if (snow && y < base - amp * 0.45) rect(g, x, y, 0.5, 2 + vnoise(x / 2.5, 8) * 11 * (base - amp * 0.45 - y) / amp * 2, mix(haze, '#ffffff', e.time === 'night' ? 0.3 : 0.7));
-    for (let k = 0; k < 9; k++) { const yy = base - 12 + k * 6; if (yy > y && yy < GROUND && ((x * RS + k) & 1)) rect(g, x, yy + ((x * 2) & 3) / 2, 0.5, 0.5 + k * 0.4, mix(col, haze, 0.08 + k * 0.045)); }
+function boulders(c, n, col, hi, r, y0) {
+  for (let i = 0; i < n; i++) {
+    const x = r() < 0.5 ? r() * 90 : W - r() * 90, w = 20 + r() * 34, h = w * (0.7 + r() * 0.5), y = y0 + r() * 4;
+    blob(c, x, y - h * 0.45, w, h * 0.55, mix(col, '#000000', 0.18)); blob(c, x - 2, y - h * 0.5, w * 0.82, h * 0.46, col);
+    for (let k = 0; k < 5; k++) blob(c, x - w * 0.4 + r() * w * 0.6, y - h * (0.35 + r() * 0.35), w * 0.2, h * 0.12, mix(col, hi, 0.45 + r() * 0.3));
   }
-  return pts;
 }
-
-function cedar(g, x, base, h, col, r) {
-  rect(g, x - 0.5, base - h * 0.3, 2, h * 0.3 + 14, mix(col, '#05070a', 0.3));
-  const tiers = 7;
-  for (let k = 0; k < tiers; k++) { const y = base - h * 0.18 - k * h * 0.11, w = (1 - k / (tiers + 1)) * h * 0.2 + 2; poly(g, [[x - w, y + 3 + r() * 2], [x, y - h * 0.17], [x + w, y + 3 + r() * 2]], mix(col, '#050b10', k % 2 ? 0.14 : 0.04)); cap(g, x - w * 0.8, y + 2, x, y - h * 0.13, 0.25, mix(col, '#c8d8d0', 0.18)); }
-}
-
-function paintGround(g, e, r, base) {
-  const night = e.time === 'night', sf = e.surface, w = W * RS, h = (H - GROUND) * RS;
-  const col = rgbOf(night ? mix(base, '#070a18', 0.5) : base), id = g.createImageData(w, h), d = id.data;
-  const sky = rgbOf(SKIES[e.time][2]), moss = rgbOf(night ? '#1f3326' : '#4f6b33');
+function groundTex(c, e, base) {
+  const w = W * RS, h = (H - GROUND) * RS, id = c.createImageData(w, h), d = id.data, sf = e.surface, [br, bg, bb] = rgbOf(base), lt = rgbOf(mix(base, '#ffffff', 0.28)), dk = rgbOf(mix(base, '#000000', 0.42)), tint = rgbOf(sf === 'water' ? '#1d3a44' : '#0b0a10');
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const n = vnoise(x / 11, y / 6), f = hash(x, y), b = BAYER[(x & 3) + (y & 3) * 4];
-    let k = (Math.floor(n * 5 + b) / 5 - 0.5) * 34 + (f - 0.5) * 14, px = col.slice(), depth = y / h;
-    if (sf === 'wood') {
-      if (y < 20) { const bx = (x + e.seed % 40) % 64, gr = vnoise(x / 28 + Math.floor((x + e.seed % 40) / 64) * 7, y / 1.6); k = (gr - 0.5) * 46 + (f - 0.5) * 8 + 10; if (bx < 2) k -= 48; else if (bx < 4) k += 16; if ((y === 6 || y === 7) && (bx === 8 || bx === 9 || bx === 56 || bx === 57)) k = bx % 2 ? 40 : -55; if (y > 16) k -= 30; }
-      else { const post = (x + e.seed % 90) % 132; k = (vnoise(x / 2.2, y / 30) - 0.5) * 30 - 50 - depth * 20; if (y < 27) k -= 16; else if (post < 18) k += post < 3 ? 44 : post > 14 ? 2 : 24; else if (y > 46 && y < 54) k += y === 47 ? 34 : 14; }
-    } else if (sf === 'stone') {
-      const row = Math.floor(y / 18), off = x + row * 23 + Math.floor(vnoise(row, x / 90) * 6), bx = off % 46, by = y % 18, tone = hash(Math.floor(off / 46), row);
-      k += (tone - 0.5) * 30; if (bx < 2 || by < 2) k -= 40; else if (bx < 4 || by < 4) k += 24; else if (bx > 43 || by > 15) k -= 16;
-      if (vnoise(x / 17 + 3, y / 7) > 0.66 && (by < 7 || bx < 6)) px = moss.slice();
-      if (Math.abs(vnoise(x / 6, y / 6) - 0.5) < 0.012 && tone > 0.6) k -= 30;
-    } else if (sf === 'water') {
-      const wave = Math.sin(x / 13 + vnoise(x / 40, y / 3) * 7 + y * 0.9), m = 0.55 - depth * 0.4;
-      px = col.map((v, i) => lerp(v, sky[i], m)); k = (wave > 0.82 ? 38 : wave < -0.7 ? -20 : 0) + (f - 0.5) * 6;
-    } else if (sf === 'snow') {
-      k *= 0.45; if (vnoise(x / 30, y / 8) < 0.4) { px = [px[0] - 22, px[1] - 16, px[2] - 2]; } if (f > 0.992) k += 45;
-    } else if (sf === 'sand') {
-      const s = Math.sin((y + vnoise(x / 34, y / 12) * 22) * 0.8); k = k * 0.5 + (s > 0.8 ? 18 : s < -0.85 ? -16 : 0);
-    } else {
-      const pb = vnoise(x / 4.5 + 40, y / 3.5); if (pb > 0.74) k += vnoise(x / 4.5 + 40, (y - 2) / 3.5) < pb ? 26 : -22;
-      if (sf === 'grass' && y < 10 + vnoise(x / 5, 2) * 14) { px = moss.slice(); k = (hash(x, y >> 2) - 0.5) * 46; }
-    }
-    if (sf !== 'wood') k -= depth * 46;
-    if (y < 3) k += sf === 'water' ? 30 : 38; else if (y < 5) k += 10;
-    const i = (y * w + x) * 4; d[i] = px[0] + k; d[i + 1] = px[1] + k; d[i + 2] = px[2] + k; d[i + 3] = 255;
+    const yy = y / RS, xx = x / RS, depth = yy / (H - GROUND), q = (y * w + x) * 4, b = BAYER[(x & 3) + (y & 3) * 4], n = hash(x >> 1, y >> 1), n2 = vnoise(xx / 6, yy / 3);
+    let k = 1 - depth * 0.55 + (n2 - 0.5) * 0.22 + (n - 0.5) * 0.14, c0 = 0;   // c0: 1 light, 2 dark detail
+    if (sf === 'stone') { const row = (yy / 11) | 0, sx = (xx + row * 13) % 34; if (yy % 11 < 0.6 || sx < 0.6) c0 = 2; else if (yy % 11 < 1.4 && sx > 1) c0 = 1; }
+    else if (sf === 'wood') { const pl = (xx % 24); if (pl < 0.7) c0 = 2; else if (pl < 1.4) c0 = 1; if (n > 0.985) c0 = 2; k += Math.sin(xx * 0.7 + (xx / 24 | 0) * 3) * 0.04; }
+    else if (sf === 'water') { const rp = Math.sin(xx * 0.13 + yy * 0.9 + n2 * 5) + Math.sin(xx * 0.05 - yy * 1.7); if (rp > 1.55 && b < 0.7) c0 = 1; else if (rp < -1.6) c0 = 2; }
+    else if (sf === 'snow') { if (n > 0.975) c0 = 1; else if (n2 < 0.3 && b < 0.4) c0 = 2; }
+    else if (sf === 'sand') { const w2 = Math.sin(xx * 0.09 + yy * 0.6 + n2 * 4); if (w2 > 0.93) c0 = 1; else if (w2 < -0.93) c0 = 2; if (n > 0.99) c0 = 2; }
+    else if (sf === 'grass') { if (n > 0.9 && b < 0.6) c0 = 2; else if (n < 0.06) c0 = 1; }
+    else { if (n > 0.965) c0 = 2; else if (n < 0.03) c0 = 1; if (n2 > 0.72 && b < 0.45) c0 = 2; }
+    k = Math.round(clamp(k, 0.3, 1.2) * 9) / 9; const t = clamp(depth * 0.3, 0, 1);
+    let R2 = br * k, G2 = bg * k, B2 = bb * k; if (c0 === 1) { R2 = lerp(R2, lt[0], 0.5); G2 = lerp(G2, lt[1], 0.5); B2 = lerp(B2, lt[2], 0.5); } else if (c0 === 2) { R2 = lerp(R2, dk[0], 0.55); G2 = lerp(G2, dk[1], 0.55); B2 = lerp(B2, dk[2], 0.55); }
+    d[q] = lerp(R2, tint[0], t); d[q + 1] = lerp(G2, tint[1], t); d[q + 2] = lerp(B2, tint[2], t); d[q + 3] = 255;
   }
-  g.putImageData(id, 0, GROUND * RS);
-  if (sf === 'dirt' || sf === 'grass' || sf === 'stone') for (let i = 0; i < 90; i++) { const x = r() * W, c = mix(night ? '#1f3326' : '#607a38', '#000000', r() * 0.3); for (let k = -2; k <= 2; k++) cap(g, x + k * 0.7, GROUND + 1, x + k * 1.5, GROUND - 1.5 - r() * 3, 0.25, c); }
-  if (sf !== 'water' && sf !== 'wood') for (let i = 0; i < 46; i++) { const x = r() * W, y = GROUND + 4 + r() * 34; if (e.weather === 'petals' || e.weather === 'leaves') { const c = e.weather === 'petals' ? '#d99aae' : i % 2 ? '#a94f2a' : '#c08a30'; rect(g, x, y, 1.5, 0.5, c); rect(g, x + 0.5, y + 0.5, 1.5, 0.5, mix(c, '#000000', 0.3)); } else { blob(g, x, y, 2, 1, mix(base, '#000000', 0.4)); rect(g, x - 1, y - 1, 2, 0.5, mix(base, '#ffffff', 0.25)); } }
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(id, 0, 0);
+  return cv;
 }
+const REFL = { water: 0.5, stone: 0.3, wood: 0.22, snow: 0.3, sand: 0.2, dirt: 0.16, grass: 0.16 };
 
-// ── bodies
 function stump(c, p, r) {      // a clean wet cut, flush with the limb: dark rim, wet flesh, bone, drip
   const { x, y } = p;
   cap(c, x, y, x, y, r * 0.95, '#5c040c'); cap(c, x, y, x, y, r * 0.65, '#a30f1a');
@@ -1974,24 +1942,46 @@ function makeEnv(id) {
 }
 
 class Environment {
-  constructor(makeCanvas) { this.bg = makeCanvas(W * RS, H * RS); this.t = 0; this.wind = 0; this.parts = []; this.env = null; }
+  constructor() { this.L = {}; this.t = 0; this.wind = 0; this.parts = []; this.env = null; for (const k of ['sky', 'cloud', 'far', 'mid', 'near', 'mist', 'rays']) this.L[k] = cvs(); this.refl = document.createElement('canvas'); this.refl.width = W * RS; this.refl.height = 64 * RS; this.gnd = null; }
   load(id) {
-    const e = this.env = makeEnv(id), c = this.bg.getContext('2d'), r = rng(e.seed + 5), [top, mid, low] = SKIES[e.time], night = e.time === 'night';
-    c.setTransform(RS, 0, 0, RS, 0, 0); c.hd = RS; c.clearRect(0, 0, W, H);
-    paintSky(c, e, r, top, mid, low);
-    const tone = k => mix(low, night ? '#05070f' : '#16202a', k), [fv, f] = hiCanvas(), [pvs, pg] = hiCanvas();
-    if (e.skyline === 'peaks') { mountain(f, e, 150, 118, mix(tone(0.45), mid, 0.3), true, low, true); mountain(f, e, 188, 72, mix(tone(0.64), mid, 0.2), true, low, false); }
-    else if (e.skyline === 'sea') { rect(f, 0, 160, W, GROUND - 160, mix(mid, '#123a58', 0.7)); for (let i = 0; i < 520; i++) { const y = 161 + r() * r() * 63; rect(f, r() * W, y, 1 + (y - 156) * 0.2 * r(), 0.5, mix(mix(mid, '#123a58', 0.7), i % 3 ? low : '#05101c', 0.45)); } poly(f, [[0, 160], [30, 146 - e.far[2] * 18], [60, 132 - e.far[1] * 30], [95, 147], [150, 160]], tone(0.45)); }
-    else if (e.skyline === 'wall') { mountain(f, e, 160, 60, tone(0.2), false, low); rect(f, 0, 168, W, 58, tone(0.3)); for (let y = 172, k = 0; y < GROUND; y += 9, k++) { rect(f, 0, y, W, 0.5, tone(0.5)); for (let x = k % 2 * 11; x < W; x += 22) rect(f, x, y, 0.5, 9, tone(0.45)); } rect(f, 0, 164, W, 6, tone(0.7)); for (let x = 0; x < W; x += 7) { blob(f, x + 3, 165, 3, 3, tone(0.8)); rect(f, x, 162, 1, 7, tone(0.55)); } for (let x = 20 + e.far[0] * 30; x < W; x += 54) { rect(f, x, 170, 4, 56, tone(0.6)); rect(f, x, 170, 1, 56, tone(0.35)); } }
-    else if (e.skyline === 'roofs') { mountain(f, e, 140, 70, mix(tone(0.45), mid, 0.3), true, low, false); mountain(f, e, 170, 40, tone(0.34), false, low); for (let x = -10; x < W; x += 50 + r() * 28) house(f, x, 205, 0.8 + r() * 0.5, tone(0.55), night); }
-    else { mountain(f, e, 138, 80, mix(tone(0.46), mid, 0.3), true, low, false); mountain(f, e, 172, 60, mix(tone(0.6), mid, 0.18), false, low); if (e.skyline === 'forest') { for (let i = 0; i < 34; i++) cedar(f, r() * W, 200, 30 + r() * 45, tone(0.38), r); for (let i = 0; i < 26; i++) cedar(f, r() * W, 216, 55 + r() * 75, tone(0.56), r); } else mountain(f, e, 208, 30, tone(0.48), false, low); }
-    textureLayer(fv, f, 7, 8); c.drawImage(fv, 0, 0, W, H);
-    for (let k = 0; k < 9; k++) { c.globalAlpha = 0.035 + k * 0.012; for (let x = 0; x < W; x += 3) rect(c, x, 190 + k * 4 + vnoise(x / 45, k) * 12, 3, GROUND - 190 - k * 4, low); } c.globalAlpha = 1;
-    prop(pg, e.mark, e.markX, 1.35, tone(0.68), night, rng(e.seed + 9), e);
-    for (const p of e.props) prop(pg, p.k, p.x, p.s, tone(0.62), night, r, e);
-    textureLayer(pvs, pg, 12, 20); c.drawImage(pvs, 0, 0, W, H);
-    const base = { dirt: '#5a4734', grass: '#3f5434', stone: '#5c5f63', wood: '#6b4a30', water: '#3c5a60', snow: '#d4dde8', sand: '#a98d66' }[surface(e)];
-    paintGround(c, e, r, base);
+    const e = this.env = makeEnv(id), r = rng(e.seed + 5), [top, mid, low] = SKIES[e.time], night = e.time === 'night', L = this.L;
+    for (const k in L) { const g = L[k][1]; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W * RS, H * RS); g.setTransform(RS, 0, 0, RS, 0, 0); g.globalAlpha = 1; }
+    paintSky(L.sky[1], e, r, top, mid, low);
+    const tone = k => mix(low, night ? '#05070f' : '#16202a', k), hz = mix(low, mid, 0.35), F = L.far[1], M = L.mid[1], N = L.near[1], sk = e.skyline, snowy = e.surface === 'snow' || sk === 'peaks';
+    const c1 = mix(tone(0.36), mid, 0.4), c2 = mix(tone(0.5), mid, 0.22), c3 = mix(tone(0.64), mid, 0.1), rim = mix(low, '#ffffff', night ? 0.1 : 0.4), sn = night ? '#8f9cc4' : '#f2f2ee';
+    if (sk === 'sea') {
+      const sea = mix(mid, '#123a58', 0.65); rect(F, 0, 158, W, GROUND - 158, sea);
+      for (let i = 0; i < 700; i++) { const y = 159 + r() * r() * 66; rect(F, r() * W, y, 2 + (y - 158) * 0.25 * r(), 0.5, mix(sea, i % 3 ? low : '#05101c', 0.5)); }
+      ridge(F, 160, 26, 70, e.seed % 50, c1, rim, false); dither(F, 150, 164, hz, 0.7, 0);
+    } else {
+      ridge(F, 150, sk === 'peaks' ? 125 : 70, sk === 'peaks' ? 85 : 120, e.seed % 40, c1, rim, sk === 'peaks', snowy && sn); dither(F, 120, 190, hz, 0, 0.85);
+      ridge(M, 188, sk === 'peaks' ? 80 : 56, 90, e.seed % 40 + 9, c2, rim, sk === 'peaks', snowy && sn);
+      if (sk === 'forest') { pines(M, 196, 46, 26, 52, c2, rim, r); dither(M, 160, 215, hz, 0, 0.6); pines(M, 214, 34, 52, 96, c3, rim, r); }
+      else if (sk === 'roofs') { for (let x = -10; x < W; x += 50 + r() * 28) house(M, x, 205, 0.8 + r() * 0.5, c3, night); }
+      else if (sk === 'wall') { rect(M, 0, 168, W, 58, c3); for (let y = 172, k = 0; y < GROUND; y += 9, k++) { rect(M, 0, y, W, 0.5, mix(c3, '#000000', 0.3)); for (let x = k % 2 * 11; x < W; x += 22) rect(M, x, y, 0.5, 9, mix(c3, '#000000', 0.25)); } rect(M, 0, 164, W, 6, mix(c3, '#000000', 0.4)); pines(M, 168, 16, 40, 70, c2, rim, r); }
+      else if (sk === 'hills') { ridge(M, 206, 34, 60, e.seed % 40 + 21, c3, rim, false); }
+      dither(M, 175, GROUND, hz, 0, 0.55);
+    }
+    if (e.surface === 'stone' || sk === 'peaks') boulders(N, 3, c3, rim, r, 222);
+    prop(N, e.mark, e.markX, 1.35, tone(0.68), night, rng(e.seed + 9), e);
+    for (const p of e.props) prop(N, p.k, p.x, p.s, tone(0.62), night, r, e);
+    // drifting cloud strip (tileable: every cloud is also drawn one screen over)
+    { const C = L.cloud[1], cl = mix(low, night ? '#59689a' : '#fff1dc', 0.5), sh = mix(low, night ? '#1b2447' : '#b9a8b4', 0.45), nc = e.time === 'overcast' ? 11 : 7;
+      for (let i = 0; i < nc; i++) { const cx = r() * W, cy = 18 + r() * 105, len = 55 + r() * 120;
+        for (const ox of [0, -W, W]) for (let j = 0; j < 5; j++) { const l = len * (1 - Math.abs(j - 2) * 0.26), x = cx + ox - l / 2 + (j - 2) * 3; C.globalAlpha = (night ? 0.2 : 0.3) + r() * 0.12; rect(C, x, cy + j * 2.5, l, 2.5, j < 3 ? cl : sh); rect(C, x + 3, cy + j * 2.5 + 0.5, l - 6, 1.5, mix(cl, '#ffffff', 0.35)); } }
+      C.globalAlpha = 1; }
+    // mist strip (tileable)
+    { const m = L.mist[1], mc = mix(low, '#ffffff', 0.45); for (let i = 0; i < 12; i++) { const cx = r() * W, cy = 168 + r() * 52, l = 70 + r() * 150; for (const ox of [0, -W, W]) for (let j = 0; j < 3; j++) { m.globalAlpha = 0.12 + r() * 0.06; rect(m, cx + ox - l / 2 + j * 6, cy + j * 3, l - j * 12, 3, mc); } } m.globalAlpha = 1; }
+    // light shafts
+    if (e.time !== 'overcast') { const g = L.rays[1], rc = night ? '#9fb2e6' : e.time === 'day' ? '#fff6d8' : '#ffc88a', sx0 = 70 + r() * 340; for (let i = 0; i < 5; i++) { const x = sx0 + (i - 2) * 44 + r() * 20, w2 = 10 + r() * 14; g.globalAlpha = 0.05 + r() * 0.03; poly(g, [[x, 0], [x + w2, 0], [x + w2 + 70, GROUND], [x + 52, GROUND]], rc); } g.globalAlpha = 1; }
+    // ground: new texture + mirror of the scenery (wobbled rows, fading with depth)
+    const base = { dirt: '#5a4734', grass: '#3f5434', stone: '#5c5f63', wood: '#6b4a30', water: '#3c5a60', snow: '#d4dde8', sand: '#a98d66' }[e.surface];
+    this.gnd = groundTex(L.sky[1], e, base); e.refK = REFL[e.surface] || 0.15;
+    { const rc = this.refl.getContext('2d'); rc.setTransform(1, 0, 0, 1, 0, 0); rc.clearRect(0, 0, W * RS, 64 * RS); rc.imageSmoothingEnabled = false;
+      for (let i = 0; i < 64 * RS; i++) { const sy = GROUND * RS - 1 - i, off = Math.round(Math.sin(i * 0.45) * (0.6 + i / 22)); for (const k of ['sky', 'far', 'mid', 'near']) rc.drawImage(L[k][0], 0, sy, W * RS, 1, off, i, W * RS, 1); }
+      rc.globalCompositeOperation = 'destination-out'; const g = rc.createLinearGradient(0, 0, 0, 64 * RS); g.addColorStop(0, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(0,0,0,1)'); rc.fillStyle = g; rc.fillRect(0, 0, W * RS, 64 * RS);
+      rc.globalCompositeOperation = 'source-atop'; rc.fillStyle = e.surface === 'water' ? 'rgba(20,52,64,.35)' : 'rgba(10,8,14,.28)'; rc.fillRect(0, 0, W * RS, 64 * RS); rc.globalCompositeOperation = 'source-over'; }
+    this.glints = Array.from({ length: 16 }, () => ({ x: r() * W, y: GROUND + 4 + r() * 40, w: 3 + r() * 8, p: r() * 6, s: 3 + r() * 8 }));
     this.parts = [];
     const n = { rain: 170, snow: 130, leaves: 34, petals: 55, dust: 40, fireflies: 26, mist: 12, clear: 8 }[e.weather];
     for (let i = 0; i < n; i++) this.parts.push({ x: r() * W, y: r() * GROUND, p: r() * 6, s: 0.5 + r() });
@@ -2019,9 +2009,19 @@ class Environment {
   }
   bladeCol() { const f = this.env.flora; return this.env.time === 'night' ? '#1d3330' : f === 'wheat' ? '#c9a04a' : f === 'rice' ? '#7f9b46' : f === 'bamboo' ? '#4f7345' : f === 'reed' ? '#8b8a5c' : this.env.biome === 'Autumn Forest' ? '#a8632c' : '#5c7a3c'; }
   drawBack(c, cam) {
-    const bgs = Math.round(-cam * 0.4); c.drawImage(this.bg, Math.min(0, bgs), 0, W + Math.abs(bgs), H);
+    const L = this.L, t = this.t, e = this.env, night = e.time === 'night';
+    const sh = k => Math.round(-cam * k), blit = (cv, k, y0, y1) => { const b = sh(k); c.drawImage(cv, 0, y0 * RS, W * RS, (y1 - y0) * RS, Math.min(0, b), y0, W + Math.abs(b), y1 - y0); };
+    blit(L.sky[0], 0.06, 0, GROUND);
+    for (const [sp, k, a] of [[3.2, 0.1, 1], [1.7, 0.16, 0.6]]) { const off = (t * sp) % W, b = sh(k); c.globalAlpha = a; for (const x of [-off, W - off]) c.drawImage(L.cloud[0], 0, 0, W * RS, 150 * RS, x + Math.min(0, b), 0, W + Math.abs(b), 150); } c.globalAlpha = 1;
+    blit(L.far[0], 0.18, 90, GROUND); blit(L.mid[0], 0.3, 120, GROUND);
+    { const o = Math.sin(t * 0.17) * 10; c.globalAlpha = 0.5 + 0.3 * Math.sin(t * 0.6); c.drawImage(L.rays[0], 0, 0, W * RS, GROUND * RS, o, 0, W, GROUND); c.globalAlpha = 1; }
+    blit(L.near[0], 0.42, 60, GROUND);
+    { const off = (t * 5) % W; c.globalAlpha = 0.55; for (const x of [-off, W - off]) c.drawImage(L.mist[0], 0, 150 * RS, W * RS, (GROUND - 150) * RS, x, 150, W, GROUND - 150); c.globalAlpha = 1; }
+    c.drawImage(this.gnd, 0, 0, W * RS, (H - GROUND) * RS, 0, GROUND, W, H - GROUND);
+    c.globalAlpha = e.refK; { const b = sh(0.3); c.drawImage(this.refl, 0, 0, W * RS, 64 * RS, Math.min(0, b), GROUND, W + Math.abs(b), 64); } c.globalAlpha = 1;
+    for (const g of this.glints) { const x = (g.x + t * g.s * 0.3) % W, a = 0.25 + 0.35 * Math.sin(t * 1.6 + g.p); if (a > 0.1 && e.refK > 0.18) { c.globalAlpha = a * (night ? 0.6 : 1); rect(c, x, g.y, g.w, 0.5, night ? '#aab8e0' : '#fffbe8'); } } c.globalAlpha = 1;
     const col = this.bladeCol();
-    for (const b of this.env.blades) { if (b.front) continue; const v = this.view; if (v && v.sw && (b.x < v.sx - 100 || b.x > v.sx + v.sw + 100)) continue; this.blade(c, b, col); }
+    for (const b of e.blades) { if (b.front) continue; const v = this.view; if (v && v.sw && (b.x < v.sx - 100 || b.x > v.sx + v.sw + 100)) continue; this.blade(c, b, col); }
   }
   blade(c, b, col) {
     const q = c.hd; c.hd = RS; this.bladeArt(c, b, col); c.hd = q;
@@ -2289,6 +2289,7 @@ function drawFighter(c, f, look, wind, bare) {
     e.globalCompositeOperation = 'source-over'; e.clearRect(rx, ry, rw, rh); e.drawImage(layer, rx, ry, rw, rh, rx, ry, rw, rh);
     e.globalCompositeOperation = 'source-in'; e.fillStyle = OUT; e.fillRect(rx, ry, rw, rh);
     for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(edge, rx, ry, rw, rh, ox + rx + x / FR, oy + ry + y / FR, rw, rh);
+    if (!bare && env.env && env.env.refK) { c.save(); c.beginPath(); c.rect(0, GROUND + 1, W, H); c.clip(); c.globalAlpha = env.env.refK * 1.5; c.translate(0, 2 * GROUND + 2); c.scale(1, -1); c.drawImage(layer, rx, ry, rw, rh, ox + rx, oy + ry, rw, rh); c.restore(); }   // wet-ground mirror
     c.drawImage(layer, rx, ry, rw, rh, ox + rx, oy + ry, rw, rh);
   }
   if (!bare) drawSmear(c, f);
@@ -2908,7 +2909,7 @@ class UI {
 const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const view = document.getElementById('game'), vx = view.getContext('2d', { alpha: false });
 const pv = make(W * RS, H * RS), world = make(W * RS, H * RS), wx = world.getContext('2d', { alpha: false, willReadFrequently: true });
-const data = load(), input = new Input(view, data.settings), gore = new Gore(make), audio = new Audio(), env = new Environment(make), shadows = new Shadows(make), ui = new UI();
+const data = load(), input = new Input(view, data.settings), gore = new Gore(make), audio = new Audio(), env = new Environment(), shadows = new Shadows(make), ui = new UI();
 Object.assign(audio.vol, { master: data.settings.master, music: data.settings.music, sfx: data.settings.sfx });
 
 let screen = 'boot', clock = 0, acc = 0, last = 0, W0 = 0, H0 = 0, dpr = 1, resScale = 1, fms = 16, tickErr = 0, lastResT = 0, cam = 0, zoom = 1.3, focus = W / 2;
