@@ -1427,6 +1427,25 @@ function groundTex(c, e, base) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(id, 0, 0);
   return cv;
 }
+
+const GROTTO = ['Mountain Path', 'Abandoned Temple', 'Ruins', 'Garden', 'Mountain Shrine', 'Wooden Bridge'];
+function softRidge(c, base, amp, sc, off, col, sharp) {
+  const pts = [[0, H]]; for (let x = 0; x <= W; x += 2) { let n = fbm(x / sc, off); if (sharp) n = 1 - Math.abs(n * 2 - 1) * 0.85; pts.push([x, base - amp * n * n * (1.35 - 0.35 * n)]); } pts.push([W, H]); poly(c, pts, col);
+}
+function mound(c, cx, base, w, h, r, pal) {   // cel-shaded boulder mass: stacked round stones, light from upper left
+  const n = 24, st = [];
+  for (let i = 0; i < n; i++) { const u = r() * 2 - 1, top = (1 - u * u) ** 0.7, y = base - r() * h * top, rad = 13 + r() * 19 * (0.6 + top * 0.5); st.push([cx + u * w * 0.5, y, rad]); }
+  st.sort((a, b) => a[1] - b[1]);
+  for (const [x, y, rad] of st) { const lit = clamp(1 - (y - (base - h)) / h, 0, 1); blob(c, x, y, rad, rad * 0.86, pal[0]); blob(c, x - 1, y - 1.2, rad * 0.9, rad * 0.74, lit > 0.55 ? pal[2] : pal[1]); blob(c, x - rad * 0.22, y - rad * 0.3, rad * 0.5, rad * 0.34, lit > 0.45 ? pal[3] : pal[2]); }
+}
+function foliageTex(c, y0, y1, pal, r) {   // dithered leafy wall: clustered pixels, 4 tones
+  const w = W * RS, h = Math.ceil((y1 - y0) * RS), cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), id = g.createImageData(w, h), d = id.data, off = r() * 90, cols = pal.map(rgbOf);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const n = fbm(x / 9 + off, y / 9) + (BAYER[(x & 3) + (y & 3) * 4] - 0.5) * 0.22 + (y / h - 0.5) * 0.22, k = n < 0.36 ? 0 : n < 0.5 ? 1 : n < 0.62 ? 2 : 3, q = (y * w + x) * 4, p = cols[k]; d[q] = p[0]; d[q + 1] = p[1]; d[q + 2] = p[2]; d[q + 3] = 255; }
+  g.putImageData(id, 0, 0); c.drawImage(cv, 0, y0, W, y1 - y0);
+}
+function tufts(c, n, cols, r, hmin, hmax) {   // dense pixel grass along the ground line
+  for (let i = 0; i < n; i++) { const x = r() * W, h = hmin + r() * (hmax - hmin), col = cols[(r() * cols.length) | 0], b = (r() - 0.5) * 3; cap(c, x, GROUND + 2 + r() * 3, x + b, GROUND + 2 - h, 0.5, col, 0.25); if (r() < 0.5) cap(c, x + 1, GROUND + 3, x + 1 + b * 1.5, GROUND + 2 - h * 0.7, 0.4, col, 0.2); }
+}
 const REFL = { water: 0.5, stone: 0.3, wood: 0.22, snow: 0.3, sand: 0.2, dirt: 0.16, grass: 0.16 };
 
 function stump(c, p, r) {      // a clean wet cut, flush with the limb: dark rim, wet flesh, bone, drip
@@ -1942,29 +1961,39 @@ function makeEnv(id) {
 }
 
 class Environment {
-  constructor() { this.L = {}; this.t = 0; this.wind = 0; this.parts = []; this.env = null; for (const k of ['sky', 'cloud', 'far', 'mid', 'near', 'mist', 'rays']) this.L[k] = cvs(); this.refl = document.createElement('canvas'); this.refl.width = W * RS; this.refl.height = 64 * RS; this.gnd = null; }
+  constructor() { this.L = {}; this.t = 0; this.wind = 0; this.parts = []; this.env = null; for (const k of ['sky', 'cloud', 'far', 'mid', 'near', 'mist', 'rays', 'fg']) this.L[k] = cvs(); this.refl = document.createElement('canvas'); this.refl.width = W * RS; this.refl.height = 64 * RS; this.gnd = null; }
   load(id) {
     const e = this.env = makeEnv(id), r = rng(e.seed + 5), [top, mid, low] = SKIES[e.time], night = e.time === 'night', L = this.L;
     for (const k in L) { const g = L[k][1]; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W * RS, H * RS); g.setTransform(RS, 0, 0, RS, 0, 0); g.globalAlpha = 1; }
-    paintSky(L.sky[1], e, r, top, mid, low);
-    const tone = k => mix(low, night ? '#05070f' : '#16202a', k), hz = mix(low, mid, 0.35), F = L.far[1], M = L.mid[1], N = L.near[1], sk = e.skyline, snowy = e.surface === 'snow' || sk === 'peaks';
-    const c1 = mix(tone(0.36), mid, 0.4), c2 = mix(tone(0.5), mid, 0.22), c3 = mix(tone(0.64), mid, 0.1), rim = mix(low, '#ffffff', night ? 0.1 : 0.4), sn = night ? '#8f9cc4' : '#f2f2ee';
-    if (sk === 'sea') {
-      const sea = mix(mid, '#123a58', 0.65); rect(F, 0, 158, W, GROUND - 158, sea);
-      for (let i = 0; i < 700; i++) { const y = 159 + r() * r() * 66; rect(F, r() * W, y, 2 + (y - 158) * 0.25 * r(), 0.5, mix(sea, i % 3 ? low : '#05101c', 0.5)); }
-      ridge(F, 160, 26, 70, e.seed % 50, c1, rim, false); dither(F, 150, 164, hz, 0.7, 0);
-    } else {
-      ridge(F, 150, sk === 'peaks' ? 125 : 70, sk === 'peaks' ? 85 : 120, e.seed % 40, c1, rim, sk === 'peaks', snowy && sn); dither(F, 120, 190, hz, 0, 0.85);
-      ridge(M, 188, sk === 'peaks' ? 80 : 56, 90, e.seed % 40 + 9, c2, rim, sk === 'peaks', snowy && sn);
-      if (sk === 'forest') { pines(M, 196, 46, 26, 52, c2, rim, r); dither(M, 160, 215, hz, 0, 0.6); pines(M, 214, 34, 52, 96, c3, rim, r); }
-      else if (sk === 'roofs') { for (let x = -10; x < W; x += 50 + r() * 28) house(M, x, 205, 0.8 + r() * 0.5, c3, night); }
-      else if (sk === 'wall') { rect(M, 0, 168, W, 58, c3); for (let y = 172, k = 0; y < GROUND; y += 9, k++) { rect(M, 0, y, W, 0.5, mix(c3, '#000000', 0.3)); for (let x = k % 2 * 11; x < W; x += 22) rect(M, x, y, 0.5, 9, mix(c3, '#000000', 0.25)); } rect(M, 0, 164, W, 6, mix(c3, '#000000', 0.4)); pines(M, 168, 16, 40, 70, c2, rim, r); }
-      else if (sk === 'hills') { ridge(M, 206, 34, 60, e.seed % 40 + 21, c3, rim, false); }
-      dither(M, 175, GROUND, hz, 0, 0.55);
+    const gro = GROTTO.includes(e.biome), pl = e.time === 'day' || e.time === 'overcast';
+    paintSky(L.sky[1], gro || pl ? { ...e, time: 'overcast' } : e, r, gro ? '#0c1a1a' : pl ? '#b7bbd2' : top, gro ? '#16302e' : pl ? '#d2d4e2' : mid, gro ? '#254741' : pl ? '#e8e7ef' : low);
+    const grotto = GROTTO.includes(e.biome), pale = e.time === 'day' || e.time === 'overcast', F = L.far[1], M = L.mid[1], N = L.near[1], sk = e.skyline, fgc = L.fg[1];
+    const tone = k => mix(low, night ? '#05070f' : '#16202a', k), hz = pale ? '#e4e4ee' : mix(low, mid, 0.4);
+    e.grotto = grotto; if (grotto) e.surface = 'water'; else if (e.surface === 'dirt') e.surface = 'grass';
+    if (grotto) {   // ── grotto (gif 2): leafy dark wall, pale light columns, cel-shaded boulders, black mirror water
+      const night2 = night, pal = night2 ? ['#070d16', '#0d1824', '#142433', '#1d3344'] : ['#0c1a1a', '#16302e', '#254741', '#3b6358'], rock = night2 ? ['#262a4a', '#3a4172', '#4f5a98', '#7683bb'] : ['#4a4f86', '#6c76b4', '#8f9ad2', '#c3cbee'];
+      foliageTex(F, 0, GROUND, pal, r);
+      for (let i = 0; i < 7; i++) { const x = r() * W, w2 = 3 + r() * 9; F.globalAlpha = 0.5; rect(F, x, 0, w2, 205, night2 ? '#5a7fa0' : '#a7dfe6'); F.globalAlpha = 0.5; rect(F, x + w2 * 0.25, 0, w2 * 0.5, 205, '#e9fbff'); }
+      F.globalAlpha = 1; dither(F, 120, GROUND, night2 ? '#1a2a40' : '#5f8f94', 0, 0.55);
+      const gx = 60 + r() * 110; rect(M, gx, 40, 22, GROUND - 40, night2 ? '#9db4d8' : '#f1fbff'); dither(M, 150, GROUND, night2 ? '#1a2a40' : '#a9d3dc', 0, 0.35);
+      mound(M, gx - 55, GROUND - 4, 150, 150, r, rock); mound(M, gx + 120, GROUND - 4, 190, 105, r, rock); mound(M, 330 + r() * 80, GROUND - 4, 120, 80, r, rock);
+      dither(M, 170, GROUND, night2 ? '#1a2a40' : '#7fa6b8', 0, 0.3);
+      tufts(fgc, 420, night2 ? ['#07100f', '#0c1c1b', '#14302d'] : ['#081312', '#10231f', '#1b3a33'], r, 5, 13);
+    } else {   // ── misty meadow (gif 1): pale haze, soft overlapping mountains, tall dark grass
+      const deep = pale ? '#8793b0' : mix(tone(0.5), mid, 0.2), lite = pale ? '#c9cde0' : mix(low, mid, 0.5), lay = k => mix(lite, deep, k);
+      const peaksy = sk === 'peaks';
+      softRidge(F, 150, peaksy ? 120 : 62, peaksy ? 90 : 130, e.seed % 40, lay(0.1), peaksy); dither(F, 70, 160, hz, 0.1, 0.7);
+      softRidge(F, 178, peaksy ? 85 : 48, 80, e.seed % 40 + 9, lay(0.28), peaksy); dither(F, 120, 200, hz, 0.05, 0.6);
+      softRidge(M, 198, 38, 60, e.seed % 40 + 21, lay(0.45), false);
+      if (sk === 'forest') pines(M, 206, 30, 22, 50, lay(0.5), lay(0.4), r);
+      else if (sk === 'roofs') for (let x = -10; x < W; x += 50 + r() * 28) house(M, x, 208, 0.7 + r() * 0.4, lay(0.5), night);
+      else if (sk === 'sea') { rect(F, 0, 160, W, GROUND - 160, mix(hz, '#8fb0c8', 0.55)); softRidge(F, 164, 20, 60, e.seed % 30, lay(0.2), false); }
+      else if (sk === 'wall') { rect(M, 0, 172, W, 54, lay(0.5)); for (let y = 176, k = 0; y < GROUND; y += 9, k++) { rect(M, 0, y, W, 0.5, lay(0.65)); for (let x = k % 2 * 11; x < W; x += 22) rect(M, x, y, 0.5, 9, lay(0.6)); } rect(M, 0, 168, W, 5, lay(0.7)); }
+      dither(M, 180, GROUND + 1, hz, 0, 0.85);
+      const gc = night ? ['#0d1a14', '#17281d', '#22382a'] : ['#243320', '#33472a', '#4b6137'];
+      tufts(fgc, 560, gc, r, 6, 18);
     }
-    if (e.surface === 'stone' || sk === 'peaks') boulders(N, 3, c3, rim, r, 222);
-    prop(N, e.mark, e.markX, 1.35, tone(0.68), night, rng(e.seed + 9), e);
-    for (const p of e.props) prop(N, p.k, p.x, p.s, tone(0.62), night, r, e);
+    if (!grotto) { const pc = pale ? '#8f9ab6' : tone(0.62); prop(N, e.mark, e.markX, 1.35, mix(pc, hz, 0.2), night, rng(e.seed + 9), e); for (const p of e.props) prop(N, p.k, p.x, p.s, mix(pc, hz, 0.28), night, r, e); }
     // drifting cloud strip (tileable: every cloud is also drawn one screen over)
     { const C = L.cloud[1], cl = mix(low, night ? '#59689a' : '#fff1dc', 0.5), sh = mix(low, night ? '#1b2447' : '#b9a8b4', 0.45), nc = e.time === 'overcast' ? 11 : 7;
       for (let i = 0; i < nc; i++) { const cx = r() * W, cy = 18 + r() * 105, len = 55 + r() * 120;
@@ -1975,8 +2004,8 @@ class Environment {
     // light shafts
     if (e.time !== 'overcast') { const g = L.rays[1], rc = night ? '#9fb2e6' : e.time === 'day' ? '#fff6d8' : '#ffc88a', sx0 = 70 + r() * 340; for (let i = 0; i < 5; i++) { const x = sx0 + (i - 2) * 44 + r() * 20, w2 = 10 + r() * 14; g.globalAlpha = 0.05 + r() * 0.03; poly(g, [[x, 0], [x + w2, 0], [x + w2 + 70, GROUND], [x + 52, GROUND]], rc); } g.globalAlpha = 1; }
     // ground: new texture + mirror of the scenery (wobbled rows, fading with depth)
-    const base = { dirt: '#5a4734', grass: '#3f5434', stone: '#5c5f63', wood: '#6b4a30', water: '#3c5a60', snow: '#d4dde8', sand: '#a98d66' }[e.surface];
-    this.gnd = groundTex(L.sky[1], e, base); e.refK = REFL[e.surface] || 0.15;
+    const base = { dirt: '#5a4734', grass: '#34452b', stone: '#5c5f63', wood: '#6b4a30', water: grotto ? '#0b1820' : '#3c5a60', snow: '#d4dde8', sand: '#a98d66' }[e.surface];
+    this.gnd = groundTex(L.sky[1], e, base); e.refK = grotto ? 0.75 : (REFL[e.surface] || 0.15);
     { const rc = this.refl.getContext('2d'); rc.setTransform(1, 0, 0, 1, 0, 0); rc.clearRect(0, 0, W * RS, 64 * RS); rc.imageSmoothingEnabled = false;
       for (let i = 0; i < 64 * RS; i++) { const sy = GROUND * RS - 1 - i, off = Math.round(Math.sin(i * 0.45) * (0.6 + i / 22)); for (const k of ['sky', 'far', 'mid', 'near']) rc.drawImage(L[k][0], 0, sy, W * RS, 1, off, i, W * RS, 1); }
       rc.globalCompositeOperation = 'destination-out'; const g = rc.createLinearGradient(0, 0, 0, 64 * RS); g.addColorStop(0, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(0,0,0,1)'); rc.fillStyle = g; rc.fillRect(0, 0, W * RS, 64 * RS);
@@ -2019,6 +2048,7 @@ class Environment {
     { const off = (t * 5) % W; c.globalAlpha = 0.55; for (const x of [-off, W - off]) c.drawImage(L.mist[0], 0, 150 * RS, W * RS, (GROUND - 150) * RS, x, 150, W, GROUND - 150); c.globalAlpha = 1; }
     c.drawImage(this.gnd, 0, 0, W * RS, (H - GROUND) * RS, 0, GROUND, W, H - GROUND);
     c.globalAlpha = e.refK; { const b = sh(0.3); c.drawImage(this.refl, 0, 0, W * RS, 64 * RS, Math.min(0, b), GROUND, W + Math.abs(b), 64); } c.globalAlpha = 1;
+    c.drawImage(this.L.fg[0], 0, (GROUND - 24) * RS, W * RS, 34 * RS, 0, GROUND - 24, W, 34);
     for (const g of this.glints) { const x = (g.x + t * g.s * 0.3) % W, a = 0.25 + 0.35 * Math.sin(t * 1.6 + g.p); if (a > 0.1 && e.refK > 0.18) { c.globalAlpha = a * (night ? 0.6 : 1); rect(c, x, g.y, g.w, 0.5, night ? '#aab8e0' : '#fffbe8'); } } c.globalAlpha = 1;
     const col = this.bladeCol();
     for (const b of e.blades) { if (b.front) continue; const v = this.view; if (v && v.sw && (b.x < v.sx - 100 || b.x > v.sx + v.sw + 100)) continue; this.blade(c, b, col); }
